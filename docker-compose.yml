@@ -8,10 +8,7 @@ services:
     environment:
       SCHEDULER_ADDR: ":8080"
     volumes:
-      # Nothing is written here yet; the database file will live in /data.
       - scheduler-data:/data
-    # Run under an init process so child processes are reaped and signals
-    # are forwarded to the service.
     init: true
     restart: unless-stopped
     healthcheck:
@@ -20,8 +17,6 @@ services:
       timeout: 3s
       retries: 3
 
-  # Not started by `docker compose up`.
-  # Run with: docker compose run --rm --build test
   test:
     build:
       context: .

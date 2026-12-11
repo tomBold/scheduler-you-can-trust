@@ -24,7 +24,6 @@ go.work.sum
 # env file
 .env
 
-# Local build output and database files
 /bin/
 *.db
 *.db-wal

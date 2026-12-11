@@ -20,7 +20,6 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      # Same command as in the README, so CI and local runs cannot drift.
       - name: Tests
         run: docker compose run --rm --build test
 
