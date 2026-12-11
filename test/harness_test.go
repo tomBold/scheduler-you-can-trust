@@ -1,6 +1,8 @@
 package test
 
 import (
+	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -77,13 +79,18 @@ func startService(t *testing.T) *service {
 	return svc
 }
 
-func (s *service) isHealthy() bool {
+func (s *service) healthz() (status int, body string, err error) {
 	resp, err := http.Get(s.baseURL + "/healthz")
 	if err != nil {
-		return false
+		return 0, "", err
 	}
-	defer resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
+	raw, readErr := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(raw), errors.Join(readErr, resp.Body.Close())
+}
+
+func (s *service) isHealthy() bool {
+	status, _, err := s.healthz()
+	return err == nil && status == http.StatusOK
 }
 
 func (s *service) kill() {
