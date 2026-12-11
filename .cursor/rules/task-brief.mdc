@@ -36,3 +36,4 @@ The brief is `docs/TASK.md`. Read it before any non-trivial change. It is review
 
 - `docker compose up` starts the service.
 - `docker compose run --rm --build test` runs every test, and CI runs the same command on push.
+- `docker compose run --rm lint` reports 0 issues. Run it and the tests before every commit.
