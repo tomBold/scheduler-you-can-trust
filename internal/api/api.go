@@ -1,7 +1,3 @@
-// Package api holds the HTTP handlers of the scheduling service.
-//
-// Only /healthz exists so far. The schedule, run-history and export/import
-// endpoints from the brief are not implemented yet.
 package api
 
 import (
@@ -9,7 +5,6 @@ import (
 	"net/http"
 )
 
-// NewHandler returns the HTTP handler for the whole service.
 func NewHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", handleHealthz)

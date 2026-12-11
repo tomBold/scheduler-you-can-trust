@@ -1,5 +1,3 @@
-// Command scheduler is the scheduling service: an HTTP API plus, once it is
-// built, the loop that runs jobs when they are due.
 package main
 
 import (
@@ -36,7 +34,6 @@ func run(logger *slog.Logger) error {
 		addr = defaultAddr
 	}
 
-	// SIGTERM is what `docker stop` and a deploy send; Interrupt is Ctrl+C.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
