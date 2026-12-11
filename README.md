@@ -64,6 +64,7 @@ Everything else the brief asks for (schedules, run history, export and import) i
 | `docs/TASK.md` | The brief |
 | `DESIGN.md` | Guarantee, decisions, dropped designs, assumptions |
 | `llm-log/` | Prompt log |
+| `.cursor/rules/` | Rules the AI assistant follows in this repo |
 
 ## What I did not finish
 
