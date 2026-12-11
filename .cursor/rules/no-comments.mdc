@@ -1,0 +1,47 @@
+---
+description: Do not write comments; make the code clear through names and structure instead
+alwaysApply: true
+---
+
+# No comments
+
+Code must be understandable without comments. Applies to Go, Dockerfile, YAML and every other file in the repo.
+
+## Default: write none
+
+- No package, type, function or test doc comments.
+- No comments that restate the code, label a section, or describe what is planned.
+- No commented-out code and no TODO comments. Unfinished work goes in `README.md` under "What I did not finish".
+
+## When you want to write a comment
+
+Fix the code so the comment is not needed:
+
+- Rename the function, variable or test so it says what the comment would say.
+- Extract a named constant or a small named function.
+- Put the reason for a decision in `DESIGN.md` or the commit message.
+
+```go
+// BAD
+cmd.Dir = ".." // module root; tests run in the package directory
+
+// GOOD
+const moduleRoot = ".."
+cmd.Dir = moduleRoot
+```
+
+## The rare exception
+
+A comment is allowed only when all three are true:
+
+1. It states a constraint or reason, not what the code does.
+2. No name, type or test can express it.
+3. A reader changing that line without it would likely break something.
+
+Keep it to one line. Example, on the runtime image in `Dockerfile`:
+
+```dockerfile
+# Jobs are shell commands: the runtime image must keep /bin/sh (no scratch or distroless).
+```
+
+Directives are not comments and stay: `# syntax=...`, `//go:build`, `//go:embed`, `// indirect` in `go.mod`.
