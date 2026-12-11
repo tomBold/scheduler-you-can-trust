@@ -1,2 +1,8 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Keep LF on Windows checkouts too: gofmt expects it, and these files are
+# copied into Linux containers.
+*.go text eol=lf
+*.sh text eol=lf
+Dockerfile text eol=lf
