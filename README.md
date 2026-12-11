@@ -43,6 +43,26 @@ go test ./...
 
 The tests in `test/` build the real binary and run it as a separate process. Assertions use [testify](https://github.com/stretchr/testify).
 
+## How to run the linter
+
+```sh
+docker compose run --rm lint
+```
+
+This runs [golangci-lint](https://golangci-lint.run) with the settings in `.golangci.yml`: the standard linters (including `go vet`), `bodyclose`, `errorlint`, and a `gofmt` formatting check. The linter version is pinned in `docker-compose.yml`.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push and pull request. Each job is one of the commands above, so a local run and a CI run cannot differ:
+
+| Job | Command | Fails when |
+|---|---|---|
+| `lint` | `docker compose run --rm lint` | The linter or the formatting check reports an issue |
+| `test` | `docker compose run --rm --build test` | Any test fails |
+| `compose-up` | `docker compose up --build --wait`, then `curl` on `/healthz` | The service does not start, or does not become healthy |
+
+There is no deployment step: the brief says not to build hosting.
+
 ## API
 
 | Method and path | Status | Description |
