@@ -13,7 +13,7 @@ The reviewers read the full commit history and want the real path, not a clean o
 - Commit as soon as a part builds and its tests pass. Do not batch several parts.
 - Code, its test and the doc lines describing it may share a commit; unrelated cleanup may not.
 
-```
+```text
 # BAD
 Add store, scheduler loop, API handlers and README
 
