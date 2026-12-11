@@ -1,0 +1,38 @@
+---
+description: Rules taken from the take-home brief (docs/TASK.md) - scope, guarantee, honesty
+alwaysApply: true
+---
+
+# Task brief
+
+The brief is `docs/TASK.md`. Read it before any non-trivial change. It is reviewed mainly on two things: the stated guarantee is actually true, and the judgment behind the decisions.
+
+## Decisions belong to Tom
+
+- Never choose or change the delivery guarantee (at-least-once or at-most-once) yourself. `DESIGN.md` is the source of truth once it is filled in.
+- Do not write code that depends on an undecided design question. Ask first.
+- Tom must be able to explain every line in a walkthrough. Prefer the simplest code that is correct.
+
+## Scope
+
+- Build only the must-haves in `docs/TASK.md` section 2. A nice-to-have needs Tom's explicit yes.
+- Never build: a user interface, multi-instance support, a cron parser (use a library), hosting.
+- More features is the most common mistake. When unsure, leave it out and list it under "What I did not finish".
+
+## The guarantee
+
+- The code must match the written guarantee exactly. If a change makes the claim false in any crash window, stop and say so.
+- The kill test is the most important test. Tests go at the hard parts: restart, crash mid-run, duplicate and missed runs.
+- A run that did not happen or happened twice must leave a record someone can find.
+
+## Honesty
+
+- `README.md` and `DESIGN.md` describe what the code does today, never what is planned. Update them in the same piece of work as the code.
+- Keep "What I did not finish" in `README.md` current.
+- An assumption the brief did not state goes into `DESIGN.md` under Assumptions.
+- Never report something as working unless it was run. Say what was not verified.
+
+## Must keep working
+
+- `docker compose up` starts the service.
+- `docker compose run --rm --build test` runs every test, and CI runs the same command on push.
