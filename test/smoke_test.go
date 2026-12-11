@@ -9,8 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The real binary starts, serves /healthz, and can be started again after
-// being killed. This checks the harness the kill test will rely on.
 func TestServiceStartsAndRestartsAfterKill(t *testing.T) {
 	first := startService(t)
 	assertHealthy(t, first)

@@ -1,5 +1,3 @@
-// Package test holds black-box tests that run the real service binary as a
-// separate process. The kill test will be built on this harness.
 package test
 
 import (
@@ -16,6 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const moduleRoot = ".."
+
 var (
 	buildOnce sync.Once
 	binPath   string
@@ -23,17 +23,19 @@ var (
 	buildOut  []byte
 )
 
-// TestMain removes the binary that buildBinary may have created.
 func TestMain(m *testing.M) {
 	code := m.Run()
-	if binPath != "" {
-		_ = os.RemoveAll(filepath.Dir(binPath))
-	}
+	removeBuiltBinary()
 	os.Exit(code)
 }
 
-// buildBinary compiles cmd/scheduler once per test run and returns its path.
-func buildBinary(t *testing.T) string {
+func removeBuiltBinary() {
+	if binPath != "" {
+		_ = os.RemoveAll(filepath.Dir(binPath))
+	}
+}
+
+func buildBinaryOnce(t *testing.T) string {
 	t.Helper()
 	buildOnce.Do(func() {
 		dir, err := os.MkdirTemp("", "scheduler-bin-")
@@ -46,26 +48,23 @@ func buildBinary(t *testing.T) string {
 			binPath += ".exe"
 		}
 		cmd := exec.Command("go", "build", "-o", binPath, "./cmd/scheduler")
-		cmd.Dir = ".." // module root; tests run in the package directory
+		cmd.Dir = moduleRoot
 		buildOut, buildErr = cmd.CombinedOutput()
 	})
 	require.NoError(t, buildErr, "building the service binary failed:\n%s", buildOut)
 	return binPath
 }
 
-// service is one running instance of the scheduler binary.
 type service struct {
 	cmd     *exec.Cmd
 	baseURL string
 }
 
-// startService starts the binary on a free local port and waits until
-// /healthz answers. The process is killed when the test ends.
 func startService(t *testing.T) *service {
 	t.Helper()
-	addr := freeAddr(t)
+	addr := freeLoopbackAddr(t)
 
-	cmd := exec.Command(buildBinary(t))
+	cmd := exec.Command(buildBinaryOnce(t))
 	cmd.Env = append(os.Environ(), "SCHEDULER_ADDR="+addr)
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
@@ -74,26 +73,25 @@ func startService(t *testing.T) *service {
 	svc := &service{cmd: cmd, baseURL: "http://" + addr}
 	t.Cleanup(svc.kill)
 
-	require.Eventually(t, func() bool {
-		resp, err := http.Get(svc.baseURL + "/healthz")
-		if err != nil {
-			return false
-		}
-		defer resp.Body.Close()
-		return resp.StatusCode == http.StatusOK
-	}, 10*time.Second, 50*time.Millisecond, "service did not become healthy")
+	require.Eventually(t, svc.isHealthy, 10*time.Second, 50*time.Millisecond, "service did not become healthy")
 	return svc
 }
 
-// kill stops the process immediately, with no chance to clean up. On Linux
-// this is SIGKILL. It is safe to call more than once.
+func (s *service) isHealthy() bool {
+	resp, err := http.Get(s.baseURL + "/healthz")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
 func (s *service) kill() {
 	_ = s.cmd.Process.Kill()
 	_ = s.cmd.Wait()
 }
 
-// freeAddr returns a loopback address with a port that was free a moment ago.
-func freeAddr(t *testing.T) string {
+func freeLoopbackAddr(t *testing.T) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
