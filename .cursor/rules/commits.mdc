@@ -1,0 +1,38 @@
+---
+description: Small commits, no history rewriting, and the llm-log the brief requires
+alwaysApply: true
+---
+
+# Commits and prompt log
+
+The reviewers read the full commit history and want the real path, not a clean one.
+
+## Small commits
+
+- One commit per part: one concern, one reason. If the message needs "and", split it.
+- Commit as soon as a part builds and its tests pass. Do not batch several parts.
+- Code, its test and the doc lines describing it may share a commit; unrelated cleanup may not.
+
+```
+# BAD
+Add store, scheduler loop, API handlers and README
+
+# GOOD
+Add schedules table and migration
+Add create-schedule endpoint
+Document create-schedule in README
+```
+
+- Message: imperative subject under about 70 characters; a body only when the reason is not obvious from the diff.
+
+## Never rewrite history
+
+- No `--amend`, squash, rebase, `reset` of commits, or force push. Fix a mistake with a new commit.
+- Do not commit files Tom created or deleted himself unless he asks. Leave them and mention them.
+- Do not push or create a remote unless Tom asks.
+
+## Prompt log
+
+- `llm-log/` holds Tom's prompts unedited, including the ones that failed. Never rewrite or tidy a prompt.
+- Tom exports the chat himself. Do not create transcript files for him.
+- At the end of a piece of work, list the commit hashes it produced so Tom can map prompt to commits.
