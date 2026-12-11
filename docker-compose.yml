@@ -24,5 +24,14 @@ services:
     profiles:
       - test
 
+  lint:
+    image: golangci/golangci-lint:v2.16.0
+    working_dir: /src
+    volumes:
+      - .:/src:ro
+    command: golangci-lint run
+    profiles:
+      - lint
+
 volumes:
   scheduler-data:
