@@ -1,10 +1,8 @@
 # scheduler-you-can-trust
 
-A small scheduling service: callers register jobs over HTTP and the service runs them when they are due. The brief is in [docs/TASK.md](docs/TASK.md).
+A small scheduling service. Callers register jobs over HTTP (a cron expression or an interval, plus a shell command) and the service runs them when they are due and keeps a history of every run. The brief is in [docs/TASK.md](docs/TASK.md).
 
-## Status
-
-**Skeleton only.** The service starts and answers `GET /healthz`. It does not store schedules or run jobs yet, and the delivery guarantee (at-least-once or at-most-once) is not chosen yet. See [What I did not finish](#what-i-did-not-finish).
+**Guarantee: at-most-once.** Each due occurrence of a schedule is started at most one time. After a crash the service never re-runs anything on its own; a run it cannot account for is saved as `interrupted`, with a reason. The reasoning, the crash windows and the limits are in [DESIGN.md](DESIGN.md).
 
 ## How to run it
 
@@ -12,18 +10,36 @@ Requires Docker.
 
 ```sh
 docker compose up --build
-curl http://localhost:8080/healthz
 ```
 
-Without Docker (Go 1.26+):
+The API is then on `http://localhost:8080`. The port is published on `127.0.0.1` only, because the API runs shell commands and has no authentication. Data is kept in the `scheduler-data` volume, so it survives `docker compose down` (but not `docker compose down -v`).
+
+A quick try:
+
+```sh
+curl -X POST localhost:8080/schedules \
+  -d '{"name": "hello", "interval": "5s", "command": "echo hello"}'
+
+curl localhost:8080/schedules
+curl localhost:8080/schedules/<id>/runs
+```
+
+Without Docker (Go 1.26+, and `sh` on the PATH to run commands):
 
 ```sh
 go run ./cmd/scheduler
 ```
 
-| Variable         | Default | Meaning                            |
-| ---------------- | ------- | ---------------------------------- |
-| `SCHEDULER_ADDR` | `:8080` | Address the HTTP server listens on |
+### Settings
+
+| Variable                  | Default        | Meaning                                                                     |
+| ------------------------- | -------------- | --------------------------------------------------------------------------- |
+| `SCHEDULER_ADDR`          | `:8080`        | Address the HTTP server listens on                                          |
+| `SCHEDULER_DB`            | `scheduler.db` | Path of the SQLite file (`/data/scheduler.db` in the container)             |
+| `SCHEDULER_GRACE`         | `1m`           | How late an occurrence may still be started; later than this it is `missed` |
+| `SCHEDULER_MAX_RUNTIME`   | `1h`           | A command running longer than this is killed and saved as `failed`          |
+| `SCHEDULER_DRAIN_TIMEOUT` | `30s`          | On SIGTERM, how long to wait for running commands before killing them       |
+| `SCHEDULER_FAILPOINT`     | empty          | Tests only: `crash-after-claim` makes the service exit right after a claim  |
 
 ## How to run the tests
 
@@ -41,7 +57,18 @@ Or directly with Go:
 go test ./...
 ```
 
-The tests in `test/` build the real binary and run it as a separate process. Assertions use [testify](https://github.com/stretchr/testify).
+On a machine without `sh` (plain Windows) the tests that run commands are skipped, so use the Docker command there.
+
+The tests that matter most are in `test/`. They build the real binary, run it as a separate process against a temporary database, and talk to it over HTTP:
+
+| Test file                    | What it does                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------- |
+| `test/kill_test.go`          | The kill test: SIGKILL the service mid-run, restart, check nothing is started twice   |
+| `test/kill_test.go`          | Crash between the claim and the launch: the command must never start                  |
+| `test/scheduling_test.go`    | Results, failure, timeout, pause, overlap, runs missed during downtime                |
+| `test/shutdown_unix_test.go` | SIGTERM lets a running command finish; after the drain timeout it is killed and saved |
+
+Assertions use [testify](https://github.com/stretchr/testify).
 
 ## How to run the linter
 
@@ -65,39 +92,125 @@ There is no deployment step: the brief says not to build hosting.
 
 ## API
 
-| Method and path | Status      | Description                         |
-| --------------- | ----------- | ----------------------------------- |
-| `GET /healthz`  | Implemented | Returns `200` and `{"status":"ok"}` |
+JSON in, JSON out. Times are UTC in RFC 3339 format. An error is `{"error": "..."}` with status `400` (bad input), `404` (unknown schedule) or `500`. Unknown fields in a request body are rejected.
 
-Everything else the brief asks for (schedules, run history, export and import) is not implemented yet.
+| Method and path               | Success | Description                                               |
+| ----------------------------- | ------- | --------------------------------------------------------- |
+| `POST /schedules`             | `201`   | Create a schedule                                         |
+| `GET /schedules`              | `200`   | List schedules (not the deleted ones)                     |
+| `GET /schedules/{id}`         | `200`   | Read one schedule                                         |
+| `DELETE /schedules/{id}`      | `204`   | Delete a schedule; its run history stays readable         |
+| `POST /schedules/{id}/pause`  | `200`   | Stop dispatching the schedule; a run in progress finishes |
+| `POST /schedules/{id}/resume` | `200`   | Dispatch again, starting from the next due time after now |
+| `GET /schedules/{id}/runs`    | `200`   | Run history, newest first, paginated                      |
+| `GET /export`                 | `200`   | All schedules as a JSON array                             |
+| `POST /import`                | `200`   | Create or update schedules from that array                |
+| `GET /healthz`                | `200`   | `{"status":"ok"}`                                         |
+
+### Schedule
+
+```json
+{
+  "name": "nightly report",
+  "cron": "30 2 * * *",
+  "timezone": "Europe/Berlin",
+  "command": "make report",
+  "env": {"REGION": "eu"},
+  "workdir": "/srv/app"
+}
+```
+
+| Field      | Required     | Meaning                                                                                       |
+| ---------- | ------------ | --------------------------------------------------------------------------------------------- |
+| `command`  | yes          | Run with `sh -c`                                                                              |
+| `cron`     | one of these | Standard five-field cron expression, evaluated in `timezone`                                  |
+| `interval` | one of these | A duration such as `30s`, `5m` or `1h`; at least `1s`. First run is one interval after create |
+| `timezone` | no           | IANA name; default `UTC`                                                                      |
+| `name`     | no           | Free text                                                                                     |
+| `env`      | no           | Extra environment variables for the command                                                   |
+| `workdir`  | no           | Working directory for the command                                                             |
+| `paused`   | no           | `true` creates the schedule paused                                                            |
+
+The response adds `id`, `next_due_at` and `created_at`. The command also gets `SCHEDULER_RUN_ID` and the service's own environment. Its output is not kept.
+
+### Run history
+
+`GET /schedules/{id}/runs?limit=50&cursor=...` returns `{"runs": [...], "next_cursor": "..."}`. `limit` is 1 to 200 (default 50). Pass `next_cursor` back as `cursor` for the next, older page; it is `null` on the last page.
+
+```json
+{
+  "id": 12,
+  "schedule_id": "42fddfea963ef29ceffae58b4623623e",
+  "due_at": "2026-12-12T02:18:16.962Z",
+  "last_due_at": null,
+  "occurrence_count": 1,
+  "status": "succeeded",
+  "reason": "",
+  "command": "make report",
+  "claimed_at": "2026-12-12T02:18:17.250Z",
+  "started_at": "2026-12-12T02:18:17.252Z",
+  "finished_at": "2026-12-12T02:18:19.300Z",
+  "duration_ms": 2048,
+  "exit_code": 0
+}
+```
+
+| Status        | Meaning                                                                                                   |
+| ------------- | --------------------------------------------------------------------------------------------------------- |
+| `running`     | Claimed; the command is running or about to start                                                         |
+| `succeeded`   | Exit code 0                                                                                               |
+| `failed`      | Non-zero exit code, could not start, killed after the max runtime, or killed at shutdown; see `reason`    |
+| `interrupted` | The service stopped while this run was claimed. The outcome is unknown and the run is never started again |
+| `missed`      | Never started, because it was more than the grace period late. One row can cover a range: see below       |
+| `skipped`     | Never started, because the previous run of the same schedule was still running                            |
+
+A field is `null` when it is unknown or does not apply (for example `exit_code` of an `interrupted` run). A `missed` row covers `occurrence_count` occurrences in a row, from `due_at` to `last_due_at`.
+
+### Export and import
+
+`GET /export` returns the schedules as an array of the objects above, each with its `id` and `paused` flag. `POST /import` takes the same array.
+
+- Import matches by `id`: an unknown id is created, a known one is updated. A deleted schedule with that id is restored. Run history is never touched.
+- Schedules that are not in the file are left alone.
+- If any entry is invalid, nothing is imported.
+- Importing the same file twice changes nothing the second time.
+- The response is `{"created": 1, "updated": 2}`.
 
 ## Layout
 
-| Path                  | Contents                                                  |
-| --------------------- | --------------------------------------------------------- |
-| `cmd/scheduler/`      | Entry point: HTTP server and graceful shutdown            |
-| `internal/api/`       | HTTP handlers                                             |
-| `internal/store/`     | Persistence (empty)                                       |
-| `internal/scheduler/` | Due-time loop and restart recovery (empty)                |
-| `internal/executor/`  | Running a job's command (empty)                           |
-| `test/`               | Tests against the real binary; the kill test will go here |
-| `docs/TASK.md`        | The brief                                                 |
-| `DESIGN.md`           | Guarantee, decisions, dropped designs, assumptions        |
-| `llm-log/`            | Prompt log                                                |
-| `.cursor/rules/`      | Rules the AI assistant follows in this repo               |
+| Path                  | Contents                                                                    |
+| --------------------- | --------------------------------------------------------------------------- |
+| `cmd/scheduler/`      | Entry point: settings, start-up order, shutdown                             |
+| `internal/api/`       | HTTP handlers                                                               |
+| `internal/store/`     | SQLite: schema, schedules, the dispatch transaction, run history, import    |
+| `internal/scheduler/` | Next due time, what to do with a due schedule, the tick loop, boot recovery |
+| `internal/executor/`  | Running one command: process group, max runtime                             |
+| `test/`               | Tests against the real binary, including the kill test                      |
+| `docs/TASK.md`        | The brief                                                                   |
+| `DESIGN.md`           | Guarantee, decisions, dropped designs, assumptions                          |
+| `llm-log/`            | Prompt log                                                                  |
+| `.cursor/rules/`      | Rules the AI assistant follows in this repo                                 |
 
 ## What I did not finish
 
-Everything except the skeleton:
+Not built, on purpose (all are nice-to-haves or outside the brief):
 
-- Delivery guarantee: not chosen, so `DESIGN.md` is still an outline
-- Schedules: create, list, read, pause, resume, delete
-- Running jobs when due and saving each run
-- Run history per schedule, paginated, newest first
-- Export and import as JSON
-- Surviving a restart without losing schedules or quietly running work twice
-- The kill test (only the harness it will use exists)
-- Nice-to-haves: retries, command output through the API, `/metrics`, chaos mode
+- Retries. A retry would be a second start of the same occurrence, which the guarantee forbids
+- Command output through the API. Output is discarded
+- `/metrics`
+- Chaos mode
+- A way to re-run an `interrupted` or `missed` run by hand
+- An endpoint to edit a schedule. Use import, or delete and create
+- A limit on how many commands run at the same time
+- Filtering run history by status
+
+Not verified:
+
+- The GitHub Actions workflow has not run yet. The three commands it runs pass locally
+- Killing the whole container mid-run (`docker compose kill -s SIGKILL`) was tried once by hand and behaved as designed. The automated kill test kills the service process only
+- Loss of power. The claim relies on SQLite's `synchronous=FULL` and on the disk honouring it; no test cuts power
+
+Known limits are listed in [DESIGN.md](DESIGN.md#known-limits).
 
 ## Time spent
 

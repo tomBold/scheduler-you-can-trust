@@ -1,43 +1,94 @@
 # Design
 
-Written for whoever picks this up next.
-
-**This is an outline.** Nothing below is decided yet, and the code is a skeleton that only serves `/healthz`. Each section says what it has to answer.
+Written for whoever picks this up next. It describes what the code does today.
 
 ## Guarantee
 
-TODO: at-least-once or at-most-once, stated in one or two sentences, and why.
+**At-most-once.** For each due occurrence of a schedule, the service saves a claim to disk before it starts the command, and it starts the command at most one time. A claimed occurrence is never started again: not after a crash, not after a failure, not by a retry.
 
-TODO: what the guarantee costs, in plain words (what can still go wrong, and how someone would see it).
+What this costs:
+
+- An occurrence may not run at all. If the service dies after the claim and before the launch, the command never starts and is not retried.
+- A command may be cut off part-way, with its side effects half done.
+- An occurrence that could not be started within the grace period is not started late.
+
+None of these is silent. Each leaves a row in the run history (`interrupted` or `missed`) with a reason, and an interrupted run also logs a warning at the next start. Running it again is a decision for a person.
+
+Why not at-least-once: the commands are arbitrary shell. The service cannot know whether running one twice is safe (sending an email, charging a card), so it does not make that choice on its own. Exactly-once is not on offer: starting a process and committing a database row cannot be made one atomic step, so there is always a moment where a crash leaves one done and the other not.
+
+The guarantee is about the service starting a command. It says nothing about what the command does, or about processes the command starts and leaves behind.
 
 ## How the code keeps the guarantee
 
-TODO: the order of database writes around starting a command, and what the service does at startup with runs that were in progress when it died.
+Three places, and the order between them is the whole point.
 
-TODO: how the kill test proves it, and what the test does not prove.
+1. **Claim**: `Store.Dispatch` in `internal/store/runs.go`. One transaction per due schedule inserts the run row with status `running` and moves the schedule's `next_due_at` forward. Both happen or neither does. `UNIQUE (schedule_id, due_at)` means an occurrence can only ever have one row. The insert is `ON CONFLICT DO NOTHING`, and a claim is returned only if this transaction inserted the row.
+2. **Launch**: `Scheduler.dispatchDue` and `Scheduler.execute` in `internal/scheduler/scheduler.go`. A command is started only from a claim that a committed transaction returned. SQLite runs with `synchronous=FULL`, so the commit is on disk before the launch. One goroutine does all the dispatching, so two dispatches never race.
+3. **Recovery**: `Scheduler.RecoverInterruptedRuns`, called from `cmd/scheduler/main.go` before the tick loop and the HTTP server start. Any row still `running` belonged to the previous process, so it becomes `interrupted`. Nothing is put back in a queue. `next_due_at` was already moved in step 1, so the tick loop cannot pick the occurrence up again.
+
+What the history shows after a crash, by the moment of the crash:
+
+- **Before the claim commits**: nothing was written. After the restart the occurrence is started if it is still inside the grace period, otherwise it is `missed`.
+- **After the claim, before the launch**: `interrupted`, `started_at` null. The command never ran.
+- **After the launch, before `started_at` is saved**: `interrupted`, `started_at` null, although the command did start. This is why the reason for a null `started_at` says the command "may never have started".
+- **While the command runs**: `interrupted`, `started_at` set.
+- **After the command ends, before the result is saved**: `interrupted`, `started_at` set, although the work was completed.
+
+In none of these is a command started twice.
+
+### What the tests prove, and what they do not
+
+- **Kill test** (`test/kill_test.go`): starts the real binary, waits until a command has written `start <run id>` to a file, sends SIGKILL to the service, restarts it on the same database, and waits until a later occurrence has succeeded. Then it checks: the killed run is `interrupted` with its `started_at`; its run id has exactly one `start` line; no run id has more than one; every `start` belongs to a run with a saved claim; no due time has two rows.
+- **Crash-before-launch test** (same file): `SCHEDULER_FAILPOINT=crash-after-claim` makes the service exit right after the claim commits. After the restart the run is `interrupted` with `started_at` null and its run id has no `start` line.
+- Both tests were checked against a planted bug: with a change that re-runs interrupted runs at start-up, both fail. That change is not in the repository.
+- Store and planner unit tests cover the single pieces: the same occurrence is never claimed twice, a failed dispatch does not move the schedule, recovery is terminal.
+
+Not proven: that no interleaving at all can break it. That rests on the unique constraint, the single dispatch goroutine and the ordering above, which is why they are spelled out here. Power loss is not tested. Killing the whole container was tried by hand only.
 
 ## Decisions
 
-TODO: one entry per decision, with the reason. Expected entries:
-
-- Storage
-- How the service finds due jobs
-- Runs that came due while the service was down
-- A run that is due while the previous run of the same schedule is still going
-- Shutdown on SIGTERM versus a hard kill
-- Timezones and daylight saving time
-- Limits on a command: maximum runtime, output size
+- **Storage: SQLite in one file**, through `modernc.org/sqlite` (pure Go, no C compiler in the build). WAL mode, `synchronous=FULL`, one connection. The brief says one instance, and one file on a volume is the least that survives a restart. All times are stored in UTC as milliseconds.
+- **Finding due jobs: poll once a second.** A run starts up to about a second after its due time; the row shows both `due_at` and `claimed_at`. Each poll is one query over the schedules table. Sleeping until the next due time is the next step if a second is too coarse.
+- **Grace period (60s by default).** An occurrence found later than this is `missed`, not started. A job meant for 02:00 should not fire at 09:00 because the service was down overnight.
+- **Several occurrences due at once** (after downtime): only the latest one can be started. The earlier ones become one `missed` row that holds the first due time, the last due time and the count. Nothing disappears, and a long outage cannot fill the table. One row covers at most 10,000 occurrences; a longer backlog becomes several rows.
+- **Overlap: skip.** If the previous run of a schedule is still `running`, the new occurrence is saved as `skipped`. The check is in the claim transaction, and a partial unique index allows only one `running` row per schedule.
+- **Timezone.** A cron expression is evaluated in the schedule's own timezone, never the machine's. The zone is put into the parsed expression (`CRON_TZ=`), because without it the cron library silently uses the zone of the clock value it is given. An expression that carries its own `TZ=` prefix is rejected. Timezone data is compiled into the binary.
+- **Daylight saving time.** The behaviour of `robfig/cron` v3.0.1 is the policy, fixed by a test. A local time that does not exist is skipped that day (`30 2 * * *` in New York does not run on 8 March 2026). A local time that happens twice runs twice (`30 1 * * *` runs at 01:30 EDT and again at 01:30 EST on 1 November 2026). Those are two occurrences an hour apart, and each is started at most once.
+- **Interval schedules.** The next due time is the previous due time plus the interval, not the finish time. The first run is one interval after the schedule is created. Minimum 1s.
+- **Commands** run with `sh -c`, in the schedule's working directory, with the service's environment plus the schedule's `env` plus `SCHEDULER_RUN_ID`. Each runs in its own process group. Output is discarded.
+- **Max runtime (1h by default).** After that the whole process group is killed and the run is `failed` with reason `timeout`.
+- **Could not start** (for example the working directory does not exist): `failed` with the error as the reason, no exit code, no start time.
+- **Shutdown.** SIGTERM stops dispatching and waits up to 30s for running commands, so a normal deploy interrupts nothing. Anything still running after that is killed and saved as `failed` with a reason. Compose gives the container 45s to stop.
+- **Pause.** A paused schedule is not dispatched. A run in progress finishes. Occurrences during the pause are not recorded, because the pause was asked for.
+- **Resume** starts from the next due time after now. Nothing is caught up.
+- **Delete** is soft, so the run history stays readable. A run in progress finishes.
+- **Import** is an upsert by id and never deletes. It keeps `next_due_at` unless the schedule is new, its cron, interval or timezone changed, or it goes from paused or deleted to active; then it is computed from now. So the same file twice changes nothing.
+- **Run rows keep a copy of the command**, so history stays true after an import changes the schedule.
+- **No retries**, also not after a non-zero exit. A retry is a second start of the same occurrence.
 
 ## Designs I dropped
 
-The brief asks for two.
-
-TODO: design 1 and why it was dropped.
-
-TODO: design 2 and why it was dropped.
+- **At-least-once: re-run after a crash anything that was `running`.** It never loses a run, but it runs some twice, and for an arbitrary shell command the service cannot tell whether that is harmless. It only works if every job is written to be safe to repeat, which the brief does not say.
+- **Postgres as a queue, with leases and heartbeats.** This is the right shape for several workers. For one instance it adds a second container and a timeout to tune, and a lease that expires is a guess that the worker is dead. With one process, "everything still `running` at boot is dead" is exact.
+- **Cron timers in memory, database only for the definitions.** Simple, but a restart forgets what was due while the service was down, and leaves no record of it.
+- **A `pending` state between "due" and "claimed".** It opened a window that needed its own rules for pause, delete, lateness and overlap. Inserting the row already claimed removes the window. It would come back with a limit on concurrent commands.
 
 ## Assumptions
 
 Things the brief did not say.
 
-TODO: for example who may call the API, what a command may do, how late a run may start.
+- **Who calls the API.** Trusted callers only. There is no authentication, and the API runs shell commands by design. Compose publishes the port on `127.0.0.1` only.
+- **One process per database file.** The brief says one instance. Nothing enforces it; a second process on the same file would mark the first one's runs `interrupted` while they are running.
+- **What survives.** The database survives the loss of the process or the container while the volume is intact. It does not survive the loss of the disk.
+- **Clock.** The system clock is roughly right and does not jump. A backwards jump delays runs; it cannot cause a second start, because of the unique constraint.
+- **Late is worse than never** past the grace period. A caller who wants the opposite can raise `SCHEDULER_GRACE`.
+- **Skipping is the right answer to overlap.** Running two copies of the same job side by side is the less safe default.
+
+## Known limits
+
+- **A command that outlives the service.** In Docker, when the service dies the container stops and its commands die with it. Outside a container, a command can keep running after the service is killed and finish on its own; its run still says `interrupted`. In that case the next occurrence can start while the old command is still running, so the overlap rule is not kept after a kill of the service process alone.
+- **Processes a command puts in the background** and leaves behind are not tracked. A timeout or shutdown kills the process group, but a process that left the group escapes.
+- **A result that cannot be saved.** If the database write after a command ends fails, the run stays `running` (and the schedule keeps being skipped) until the next restart marks it `interrupted`. The error is logged.
+- **`skipped` rows are not merged.** A one-second schedule with a one-hour command writes a `skipped` row every second.
+- **History is never trimmed.**
+- **Request bodies are limited to 1 MB**, which also limits the size of an import file.
