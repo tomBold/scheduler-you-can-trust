@@ -38,17 +38,21 @@ func (m marker) everySecondSchedule(commandSeconds int) store.Definition {
 	}
 }
 
-func (m marker) startsPerRunID(t *testing.T) map[int64]int {
+func (m marker) lines(t *testing.T) []string {
 	t.Helper()
 	content, err := os.ReadFile(filepath.Join(m.dir, markerFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return map[int64]int{}
+		return nil
 	}
 	require.NoError(t, err)
+	return strings.Split(strings.TrimSpace(string(content)), "\n")
+}
 
+func (m marker) startsPerRunID(t *testing.T) map[int64]int {
+	t.Helper()
 	starts := map[int64]int{}
-	for line := range strings.Lines(string(content)) {
-		event, rawRunID, found := strings.Cut(strings.TrimSpace(line), " ")
+	for _, line := range m.lines(t) {
+		event, rawRunID, found := strings.Cut(line, " ")
 		if !found || event != "start" {
 			continue
 		}

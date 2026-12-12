@@ -170,6 +170,8 @@ In none of these is a command started twice.
 - **Crash-before-launch test** (same file): `SCHEDULER_FAILPOINT=crash-after-claim` makes the service exit right after the claim commits. After the restart the run is `interrupted` with `started_at` null and its run id has no `start` line.
 - Both tests were checked against a planted bug: with a change that re-runs interrupted runs at start-up, both fail. That change is not in the repository.
 - Store and planner unit tests cover the single pieces: the same occurrence is never claimed twice, a failed dispatch does not move the schedule, recovery is terminal.
+- **Chaos test** (`test/chaos_unix_test.go`): three schedules due every second, with commands that sleep and fail at random, while the service is killed or stopped at random moments and left down for up to 3 seconds. Afterwards it checks that no run was started twice, that every due time from the first to the last has exactly one row, that every saved exit code is the one the command exited with, and that nothing is left `running`. The grace period is 2 seconds in this test, so both kinds of `missed` happen.
+- The chaos test has not found a bug so far. Besides the 5 restarts of every test run, it was run by hand three times with 40 restarts each: about 1,000 rows, with every final status among them, and no check failed. It was also checked against a planted bug: with the `missed` row for superseded occurrences left out, it fails on the first gap. That change is not in the repository.
 
 Not proven: that no interleaving at all can break it. That rests on the unique constraint, the single dispatch goroutine and the ordering above, which is why they are spelled out here. Power loss is not tested. Killing the whole container was tried by hand only.
 

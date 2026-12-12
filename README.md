@@ -68,8 +68,24 @@ The tests that matter most are in `test/`. They build the real binary, run it as
 | `test/kill_test.go`          | Crash between the claim and the launch: the command must never start                  |
 | `test/scheduling_test.go`    | Results, failure, timeout, pause, overlap, missed during downtime, history trimmed    |
 | `test/shutdown_unix_test.go` | SIGTERM lets a running command finish; after the drain timeout it is killed and saved |
+| `test/chaos_unix_test.go`    | Chaos: random kills and stops while commands fail at random, then checks the history  |
 
 Assertions use [testify](https://github.com/stretchr/testify).
+
+### Chaos test
+
+The chaos test runs three schedules that are due every second. Each command sleeps 0 to 2 seconds and exits 0 or 1, both at random. Meanwhile the test restarts the service again and again: at a random moment it either kills it (SIGKILL) or stops it (SIGTERM), and leaves it down for up to 3 seconds. At the end it checks, for every schedule:
+
+- no run was started twice, and every command that started had a saved claim
+- every due time from the first to the last has exactly one row, with no gap and no overlap
+- every saved exit code is the one the command really exited with, and only exit code 0 is `succeeded`
+- no run is left `running`
+
+The normal test run does 5 restarts (about 25 seconds). To run it for longer:
+
+```sh
+docker compose run --rm -e CHAOS_RESTARTS=40 test go test -count=1 -v -timeout 0 -run Chaos ./test
+```
 
 ## How to run the linter
 
@@ -200,7 +216,6 @@ Not built, on purpose (all are nice-to-haves or outside the brief):
 - Retries. A retry would be a second start of the same occurrence, which the guarantee forbids
 - Command output through the API. Output is discarded
 - `/metrics`
-- Chaos mode
 - A way to re-run an `interrupted` or `missed` run by hand
 - An endpoint to edit a schedule. Use import, or delete and create
 - A limit on how many commands run at the same time
