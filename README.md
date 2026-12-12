@@ -155,14 +155,14 @@ The response adds `id`, `next_due_at` and `created_at`. The command also gets `S
 }
 ```
 
-| Status        | Meaning                                                                                                   |
-| ------------- | --------------------------------------------------------------------------------------------------------- |
-| `running`     | Claimed; the command is running or about to start                                                         |
-| `succeeded`   | Exit code 0                                                                                               |
-| `failed`      | Non-zero exit code, could not start, killed after the max runtime, or killed at shutdown; see `reason`    |
-| `interrupted` | The service stopped while this run was claimed. The outcome is unknown and the run is never started again |
-| `missed`      | Never started, because it was more than the grace period late. One row can cover a range: see below       |
-| `skipped`     | Never started, because the previous run of the same schedule was still running                            |
+| Status        | Meaning                                                                                                    |
+| ------------- | ---------------------------------------------------------------------------------------------------------- |
+| `running`     | Claimed; the command is running or about to start                                                          |
+| `succeeded`   | Exit code 0                                                                                                |
+| `failed`      | Non-zero exit code, could not start, killed after the max runtime, or killed at shutdown; see `reason`     |
+| `interrupted` | The service stopped while this run was claimed. The outcome is unknown and the run is never started again  |
+| `missed`      | Never started: it was more than the grace period late, or a later occurrence was already due; see `reason` |
+| `skipped`     | Never started, because the previous run of the same schedule was still running                             |
 
 A field is `null` when it is unknown or does not apply (for example `exit_code` of an `interrupted` run). A `missed` row covers `occurrence_count` occurrences in a row, from `due_at` to `last_due_at`.
 

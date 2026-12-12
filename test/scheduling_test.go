@@ -132,7 +132,7 @@ func TestOccurrencesDueWhileTheServiceWasDownAreSavedAsOneMissedRange(t *testing
 	assert.GreaterOrEqual(t, missed.OccurrenceCount, 2)
 	require.NotNil(t, missed.LastDueAt)
 	assert.Equal(t, missed.DueAt.Add(time.Duration(missed.OccurrenceCount-1)*time.Second), *missed.LastDueAt)
-	assert.Contains(t, missed.Reason, "grace period")
+	assert.Contains(t, missed.Reason, "a later occurrence")
 	assert.Nil(t, missed.StartedAt)
 
 	assert.Len(t, withStatus(runs, store.StatusMissed), 1, "one range row, not one row per missed second")

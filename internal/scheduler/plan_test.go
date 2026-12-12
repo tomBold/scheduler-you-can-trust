@@ -51,7 +51,7 @@ func TestOccurrenceOlderThanTheGracePeriodIsMissedNotRun(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []store.PlannedRun{
-		{DueAt: firstDue, OccurrenceCount: 1, Status: store.StatusMissed, Reason: reasonMissed(oneMinuteGrace)},
+		{DueAt: firstDue, OccurrenceCount: 1, Status: store.StatusMissed, Reason: reasonPastGrace(oneMinuteGrace)},
 	}, plan.Runs)
 	assert.Equal(t, firstDue.Add(time.Hour), plan.NextDueAt)
 }
@@ -64,7 +64,7 @@ func TestAfterDowntimeOnlyTheLatestOccurrenceRunsAndTheEarlierOnesAreOneMissedRa
 	plan := planAt(t, afterThirtyFiveSecondsDown, false)
 
 	assert.Equal(t, []store.PlannedRun{
-		{DueAt: firstDue, LastDueAt: &lastMissed, OccurrenceCount: 3, Status: store.StatusMissed, Reason: reasonMissed(oneMinuteGrace)},
+		{DueAt: firstDue, LastDueAt: &lastMissed, OccurrenceCount: 3, Status: store.StatusMissed, Reason: reasonLaterOccurrenceWasDue},
 		{DueAt: latest, OccurrenceCount: 1, Status: store.StatusRunning},
 	}, plan.Runs)
 	assert.Equal(t, firstDue.Add(40*time.Second), plan.NextDueAt)
@@ -79,7 +79,7 @@ func TestAfterLongDowntimeEveryOccurrenceIsCountedInOneMissedRange(t *testing.T)
 
 	require.NoError(t, err)
 	assert.Equal(t, []store.PlannedRun{
-		{DueAt: firstDue, LastDueAt: &lastMissed, OccurrenceCount: 5, Status: store.StatusMissed, Reason: reasonMissed(oneMinuteGrace)},
+		{DueAt: firstDue, LastDueAt: &lastMissed, OccurrenceCount: 5, Status: store.StatusMissed, Reason: reasonPastGrace(oneMinuteGrace)},
 	}, plan.Runs)
 	assert.Equal(t, firstDue.Add(150*time.Minute), plan.NextDueAt)
 }
