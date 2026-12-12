@@ -32,6 +32,9 @@ jobs:
       - name: Health endpoint answers
         run: curl --fail --silent --show-error http://localhost:8080/healthz
 
+      - name: A command can use bash and curl in the runtime image
+        run: docker compose exec -T scheduler sh -c "bash --version && curl --version"
+
       - name: Service logs
         if: always()
         run: docker compose logs

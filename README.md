@@ -113,6 +113,8 @@ This runs [golangci-lint](https://golangci-lint.run) with the settings in `.gola
 | `test`       | `docker compose run --rm --build test`                        | Any test fails                                         |
 | `compose-up` | `docker compose up --build --wait`, then `curl` on `/healthz` | The service does not start, or does not become healthy |
 
+The `compose-up` job also runs `bash --version && curl --version` with `sh -c` inside the service container, the way a command is run. It fails when the runtime image loses one of the programs the `command` field promises.
+
 There is no deployment step: the brief says not to build hosting.
 
 ## API
