@@ -118,7 +118,7 @@ flowchart TD
         late{"Latest due occurrence<br/>later than the grace period?"}
         overlap{"Previous run of this schedule<br/>still running?"}
         missed["Insert run: missed"]
-        skipped["Insert run: skipped,<br/>or add to the skipped row before it"]
+        skipped["Insert run: skipped, or add to the skipped row before it"]
         claim["Insert run: running<br/>This row is the claim"]
         commit["Move next_due_at forward<br/>Commit, synced to disk"]
         late -- yes --> missed
