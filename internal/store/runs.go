@@ -101,6 +101,24 @@ func optionalInt(value sql.NullInt64) *int64 {
 	return &value.Int64
 }
 
+func (s *Store) ScheduleEverExisted(ctx context.Context, id string) (bool, error) {
+	var exists bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM schedules WHERE id = ?)`, id).Scan(&exists)
+	return exists, err
+}
+
+func (s *Store) ListRunsNewestFirst(ctx context.Context, scheduleID string, olderThanRunID int64, limit int) ([]Run, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+runColumns+` FROM runs
+		 WHERE schedule_id = ? AND (? = 0 OR id < ?)
+		 ORDER BY id DESC LIMIT ?`,
+		scheduleID, olderThanRunID, olderThanRunID, limit)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, scanRun)
+}
+
 func (s *Store) DueScheduleIDs(ctx context.Context, now time.Time) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id FROM schedules WHERE paused = 0 AND deleted_at IS NULL AND next_due_at <= ? ORDER BY next_due_at, id`,

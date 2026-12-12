@@ -27,6 +27,7 @@ func NewHandler(st *store.Store, logger *slog.Logger) http.Handler {
 	mux.HandleFunc("DELETE /schedules/{id}", h.deleteSchedule)
 	mux.HandleFunc("POST /schedules/{id}/pause", h.pauseSchedule)
 	mux.HandleFunc("POST /schedules/{id}/resume", h.resumeSchedule)
+	mux.HandleFunc("GET /schedules/{id}/runs", h.listRuns)
 	return mux
 }
 
