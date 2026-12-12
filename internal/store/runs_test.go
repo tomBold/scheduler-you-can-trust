@@ -174,3 +174,49 @@ func TestInterruptedRunWithoutARecordedLaunchSaysItMayNeverHaveStarted(t *testin
 	assert.Nil(t, interrupted[0].StartedAt)
 	assert.Equal(t, reasonInterruptedBeforeLaunchWasRecorded, interrupted[0].Reason)
 }
+
+func claimTheDueOccurrenceUnlessThePreviousRunIsStillRunning(schedule Schedule, previousRunStillRunning bool) (DispatchPlan, error) {
+	planned := PlannedRun{DueAt: schedule.NextDueAt, OccurrenceCount: 1, Status: StatusRunning}
+	if previousRunStillRunning {
+		planned.Status = StatusSkipped
+		planned.Reason = "previous run still running"
+	}
+	return DispatchPlan{Runs: []PlannedRun{planned}, NextDueAt: schedule.NextDueAt.Add(time.Minute)}, nil
+}
+
+func TestOccurrencesSkippedInARowAreSavedAsOneRangeRow(t *testing.T) {
+	ctx := context.Background()
+	st, firstDueAt := storeWithDueSchedule(t)
+	minute := func(n int) time.Time { return firstDueAt.Add(time.Duration(n) * time.Minute) }
+	dispatchAt := func(dueAt time.Time) *Claim {
+		claim, err := st.Dispatch(ctx, "s1", dueAt, claimTheDueOccurrenceUnlessThePreviousRunIsStillRunning)
+		require.NoError(t, err)
+		return claim
+	}
+
+	longRun := dispatchAt(minute(0))
+	require.NotNil(t, longRun)
+	for _, skippedMinute := range []int{1, 2, 3} {
+		assert.Nil(t, dispatchAt(minute(skippedMinute)))
+	}
+
+	runs := runsOf(t, st)
+	require.Len(t, runs, 2, "one running row and one skipped range row")
+	lastSkipped := minute(3)
+	assert.Equal(t, StatusSkipped, runs[1].Status)
+	assert.Equal(t, minute(1), runs[1].DueAt)
+	assert.Equal(t, &lastSkipped, runs[1].LastDueAt)
+	assert.Equal(t, 3, runs[1].OccurrenceCount)
+
+	succeed(t, st, longRun.RunID, minute(3))
+	require.NotNil(t, dispatchAt(minute(4)))
+	assert.Nil(t, dispatchAt(minute(5)))
+
+	runs = runsOf(t, st)
+	require.Len(t, runs, 4, "a skip after a newer run starts its own row")
+	assert.Equal(t, 3, runs[1].OccurrenceCount)
+	assert.Equal(t, StatusSkipped, runs[3].Status)
+	assert.Equal(t, minute(5), runs[3].DueAt)
+	assert.Nil(t, runs[3].LastDueAt)
+	assert.Equal(t, 1, runs[3].OccurrenceCount)
+}

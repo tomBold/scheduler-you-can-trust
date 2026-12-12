@@ -185,7 +185,26 @@ func (s *Store) Dispatch(ctx context.Context, scheduleID string, now time.Time, 
 	return claim, nil
 }
 
+func extendSkippedRangeIfItIsTheNewestRun(ctx context.Context, tx *sql.Tx, scheduleID string, skipped PlannedRun) (extended bool, err error) {
+	result, err := tx.ExecContext(ctx,
+		`UPDATE runs SET last_due_at = ?, occurrence_count = occurrence_count + ?
+		 WHERE status = ? AND id = (SELECT MAX(id) FROM runs WHERE schedule_id = ?)`,
+		toMillis(skipped.DueAt), skipped.OccurrenceCount, StatusSkipped, scheduleID)
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	return affected == 1, err
+}
+
 func insertRun(ctx context.Context, tx *sql.Tx, schedule Schedule, run PlannedRun, now time.Time) (runID int64, inserted bool, err error) {
+	if run.Status == StatusSkipped {
+		extended, err := extendSkippedRangeIfItIsTheNewestRun(ctx, tx, schedule.ID, run)
+		if err != nil || extended {
+			return 0, false, err
+		}
+	}
+
 	var lastDueAt, claimedAt sql.NullInt64
 	if run.LastDueAt != nil {
 		lastDueAt = sql.NullInt64{Int64: toMillis(*run.LastDueAt), Valid: true}

@@ -50,7 +50,7 @@ flowchart LR
     executor -- "start, wait, kill" --> command
 ```
 
-The database has two tables. A schedule has many runs; a run is one due occurrence of its schedule (or, for `missed`, a range of them).
+The database has two tables. A schedule has many runs; a run is one due occurrence of its schedule (or, for `missed` and `skipped`, several of them in a row).
 
 ```mermaid
 erDiagram
@@ -75,8 +75,8 @@ erDiagram
         INTEGER id PK
         TEXT schedule_id FK
         INTEGER due_at "first or only due time"
-        INTEGER last_due_at "missed range only, else null"
-        INTEGER occurrence_count "1, or more for a missed range"
+        INTEGER last_due_at "missed or skipped range only, else null"
+        INTEGER occurrence_count "1, or more for a missed or skipped range"
         TEXT status "running, succeeded, failed, interrupted, missed, skipped"
         TEXT reason
         TEXT command "copy of what was dispatched"
@@ -114,7 +114,7 @@ flowchart TD
         late{"Latest due occurrence<br/>later than the grace period?"}
         overlap{"Previous run of this schedule<br/>still running?"}
         missed["Insert run: missed"]
-        skipped["Insert run: skipped"]
+        skipped["Insert run: skipped,<br/>or add to the skipped row before it"]
         claim["Insert run: running<br/>This row is the claim"]
         commit["Move next_due_at forward<br/>Commit, synced to disk"]
         late -- yes --> missed
@@ -173,7 +173,7 @@ Not proven: that no interleaving at all can break it. That rests on the unique c
 - **Finding due jobs: poll once a second.** A run starts up to about a second after its due time; the row shows both `due_at` and `claimed_at`. Each poll is one query over the schedules table. Sleeping until the next due time is the next step if a second is too coarse.
 - **Grace period (60s by default).** An occurrence found later than this is `missed`, not started. A job meant for 02:00 should not fire at 09:00 because the service was down overnight.
 - **Several occurrences due at once** (after downtime): only the latest one can be started. The earlier ones become one `missed` row that holds the first due time, the last due time and the count. Nothing disappears, and a long outage cannot fill the table. One row covers at most 10,000 occurrences; a longer backlog becomes several rows.
-- **Overlap: skip.** If the previous run of a schedule is still `running`, the new occurrence is saved as `skipped`. The check is in the claim transaction, and a partial unique index allows only one `running` row per schedule.
+- **Overlap: skip.** If the previous run of a schedule is still `running`, the new occurrence is saved as `skipped`. The check is in the claim transaction, and a partial unique index allows only one `running` row per schedule. Occurrences skipped one after another share one row that holds the first due time, the last due time and the count, so a long command cannot fill the table.
 - **Timezone.** A cron expression is evaluated in the schedule's own timezone, never the machine's. The zone is put into the parsed expression (`CRON_TZ=`), because without it the cron library silently uses the zone of the clock value it is given. An expression that carries its own `TZ=` prefix is rejected. Timezone data is compiled into the binary.
 - **Daylight saving time.** The behaviour of `robfig/cron` v3.0.1 is the policy, fixed by a test. A local time that does not exist is skipped that day (`30 2 * * *` in New York does not run on 8 March 2026). A local time that happens twice runs twice (`30 1 * * *` runs at 01:30 EDT and again at 01:30 EST on 1 November 2026). Those are two occurrences an hour apart, and each is started at most once.
 - **Interval schedules.** The next due time is the previous due time plus the interval, not the finish time. The first run is one interval after the schedule is created. Minimum 1s.
@@ -211,6 +211,5 @@ Things the brief did not say.
 - **A command that outlives the service.** In Docker, when the service dies the container stops and its commands die with it. Outside a container, a command can keep running after the service is killed and finish on its own; its run still says `interrupted`. In that case the next occurrence can start while the old command is still running, so the overlap rule is not kept after a kill of the service process alone.
 - **Processes a command puts in the background** and leaves behind are not tracked. A timeout or shutdown kills the process group, but a process that left the group escapes.
 - **A result that cannot be saved.** If the database write after a command ends fails, the run stays `running` (and the schedule keeps being skipped) until the next restart marks it `interrupted`. The error is logged.
-- **`skipped` rows are not merged.** A one-second schedule with a one-hour command writes a `skipped` row every second.
 - **History is never trimmed.**
 - **Request bodies are limited to 1 MB.** An import is one request body (the JSON array that export returns), so a larger set of schedules has to be sent as several imports.

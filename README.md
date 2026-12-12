@@ -164,7 +164,7 @@ The response adds `id`, `next_due_at` and `created_at`. The command also gets `S
 | `missed`      | Never started: it was more than the grace period late, or a later occurrence was already due; see `reason` |
 | `skipped`     | Never started, because the previous run of the same schedule was still running                             |
 
-A field is `null` when it is unknown or does not apply (for example `exit_code` of an `interrupted` run). A `missed` row covers `occurrence_count` occurrences in a row, from `due_at` to `last_due_at`.
+A field is `null` when it is unknown or does not apply (for example `exit_code` of an `interrupted` run). A `missed` or `skipped` row can cover several occurrences in a row: `occurrence_count` of them, from `due_at` to `last_due_at`.
 
 ### Export and import
 
@@ -220,7 +220,7 @@ What I would do next, in this order:
 2. Add a way to re-run an `interrupted` or `missed` run by hand. At-most-once leaves that decision to a person, and today the person has no tool for it
 3. Keep the command's output and serve it through the API, so a failed run can be investigated without the service logs
 4. Add `/metrics` with counts per run status, so `interrupted` and `missed` runs can raise an alert instead of waiting to be looked up
-5. Merge consecutive `skipped` rows into one range row, the way `missed` rows already are, and trim old history
+5. Trim old run history, with a retention period that can be set
 6. Take a lock on the database file at start-up, so a second process on the same file refuses to start
 
 ## Time spent

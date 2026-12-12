@@ -111,6 +111,15 @@ func TestOccurrenceIsSkippedWhileThePreviousRunIsStillRunning(t *testing.T) {
 	runs := svc.runsOldestFirst(t, schedule.ID)
 	assert.Equal(t, store.StatusRunning, runs[0].Status, "the first run is the one still running")
 	assert.Len(t, withStatus(runs, store.StatusRunning), 1)
+
+	var skippedRows []store.Run
+	require.Eventually(t, func() bool {
+		skippedRows = withStatus(svc.runsOldestFirst(t, schedule.ID), store.StatusSkipped)
+		return skippedRows[0].OccurrenceCount >= 2
+	}, 10*time.Second, 100*time.Millisecond, "the second skipped occurrence was not added to the first skipped row")
+	skippedInARow := skippedRows[0]
+	require.NotNil(t, skippedInARow.LastDueAt)
+	assert.Equal(t, skippedInARow.DueAt.Add(time.Duration(skippedInARow.OccurrenceCount-1)*time.Second), *skippedInARow.LastDueAt)
 }
 
 func TestOccurrencesDueWhileTheServiceWasDownAreSavedAsOneMissedRange(t *testing.T) {
