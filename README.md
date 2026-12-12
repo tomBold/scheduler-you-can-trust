@@ -204,6 +204,7 @@ Not built, on purpose (all are nice-to-haves or outside the brief):
 - An endpoint to edit a schedule. Use import, or delete and create
 - A limit on how many commands run at the same time
 - Filtering run history by status
+- Sleeping until the next due time. The service polls once a second instead
 
 Not verified:
 
