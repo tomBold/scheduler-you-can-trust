@@ -1,0 +1,181 @@
+package scheduler
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"maps"
+	"os"
+	"strconv"
+	"sync"
+	"time"
+
+	"scheduler-you-can-trust/internal/executor"
+	"scheduler-you-can-trust/internal/store"
+)
+
+const (
+	PollInterval = time.Second
+
+	RunIDEnv = "SCHEDULER_RUN_ID"
+
+	crashAfterClaimExitCode = 70
+)
+
+type Config struct {
+	Grace           time.Duration
+	MaxRuntime      time.Duration
+	DrainTimeout    time.Duration
+	CrashAfterClaim bool
+}
+
+type Scheduler struct {
+	store    *store.Store
+	logger   *slog.Logger
+	config   Config
+	inFlight sync.WaitGroup
+}
+
+func New(st *store.Store, logger *slog.Logger, config Config) *Scheduler {
+	return &Scheduler{store: st, logger: logger, config: config}
+}
+
+func (s *Scheduler) RecoverInterruptedRuns(ctx context.Context) error {
+	interrupted, err := s.store.InterruptRunning(ctx)
+	if err != nil {
+		return fmt.Errorf("mark runs left running by the previous process as interrupted: %w", err)
+	}
+	for _, run := range interrupted {
+		s.logger.Warn("run was interrupted by a service stop and will not be dispatched again",
+			"run_id", run.ID, "schedule_id", run.ScheduleID, "due_at", run.DueAt, "reason", run.Reason)
+	}
+	return nil
+}
+
+func (s *Scheduler) Run(ctx context.Context) {
+	commandsMayRun, killCommands := context.WithCancel(context.Background())
+	defer killCommands()
+
+	ticker := time.NewTicker(PollInterval)
+	defer ticker.Stop()
+
+	for ctx.Err() == nil {
+		s.dispatchDue(ctx, commandsMayRun)
+		select {
+		case <-ctx.Done():
+		case <-ticker.C:
+		}
+	}
+	s.drain(killCommands)
+}
+
+func (s *Scheduler) dispatchDue(ctx, commandsMayRun context.Context) {
+	now := Now()
+	planAtThisTick := func(schedule store.Schedule, previousRunStillRunning bool) (store.DispatchPlan, error) {
+		return PlanDispatch(schedule, previousRunStillRunning, now, s.config.Grace)
+	}
+
+	// Database calls here must not be cancelled by shutdown: a cancelled commit could leave it unknown whether a claim was written.
+	uncancellable := context.Background()
+
+	dueIDs, err := s.store.DueScheduleIDs(uncancellable, now)
+	if err != nil {
+		s.logger.Error("could not look up due schedules", "error", err)
+		return
+	}
+	for _, scheduleID := range dueIDs {
+		if ctx.Err() != nil {
+			return
+		}
+		claim, err := s.store.Dispatch(uncancellable, scheduleID, now, planAtThisTick)
+		if err != nil {
+			s.logger.Error("could not dispatch schedule", "schedule_id", scheduleID, "error", err)
+			continue
+		}
+		if claim == nil {
+			continue
+		}
+		if s.config.CrashAfterClaim {
+			s.logger.Error("failpoint crash-after-claim: exiting after the claim commit, before the launch", "run_id", claim.RunID)
+			os.Exit(crashAfterClaimExitCode)
+		}
+		s.inFlight.Add(1)
+		go s.execute(commandsMayRun, *claim)
+	}
+}
+
+func (s *Scheduler) execute(commandsMayRun context.Context, claim store.Claim) {
+	defer s.inFlight.Done()
+	ctx := context.Background()
+	log := s.logger.With("run_id", claim.RunID, "schedule_id", claim.Schedule.ID)
+
+	env := maps.Clone(claim.Schedule.Env)
+	if env == nil {
+		env = map[string]string{}
+	}
+	env[RunIDEnv] = strconv.FormatInt(claim.RunID, 10)
+
+	result := executor.Run(commandsMayRun, executor.Command{
+		Shell:      claim.Schedule.Command,
+		Env:        env,
+		Dir:        claim.Schedule.Workdir,
+		MaxRuntime: s.config.MaxRuntime,
+	}, func(startedAt time.Time) {
+		if err := s.store.MarkStarted(ctx, claim.RunID, startedAt); err != nil {
+			log.Error("command started but the start time could not be saved", "error", err)
+		}
+	})
+
+	outcome := s.outcomeOf(result)
+	if err := s.store.FinishRun(ctx, claim.RunID, outcome); err != nil {
+		log.Error("command ended but the result could not be saved; the run stays running until the next restart marks it interrupted",
+			"status", outcome.Status, "error", err)
+		return
+	}
+	log.Info("run finished", "status", outcome.Status, "reason", outcome.Reason)
+}
+
+func (s *Scheduler) outcomeOf(result executor.Result) store.Outcome {
+	if result.StartErr != nil {
+		return store.Outcome{
+			Status:     store.StatusFailed,
+			Reason:     "could not start: " + result.StartErr.Error(),
+			FinishedAt: Now(),
+		}
+	}
+
+	outcome := store.Outcome{
+		Status:     store.StatusFailed,
+		ExitCode:   result.ExitCode,
+		FinishedAt: result.StartedAt.Add(result.Duration),
+		Duration:   &result.Duration,
+	}
+	switch {
+	case result.TimedOut:
+		outcome.Reason = fmt.Sprintf("timeout: killed after the maximum runtime of %s", s.config.MaxRuntime)
+	case result.KilledAtShutdown:
+		outcome.Reason = fmt.Sprintf("killed at service shutdown: still running %s after the stop signal", s.config.DrainTimeout)
+	case result.ExitCode == nil:
+		outcome.Reason = "terminated by signal: " + result.TerminationSignal
+	case *result.ExitCode == 0:
+		outcome.Status = store.StatusSucceeded
+	}
+	return outcome
+}
+
+func (s *Scheduler) drain(killCommands context.CancelFunc) {
+	drained := make(chan struct{})
+	go func() {
+		s.inFlight.Wait()
+		close(drained)
+	}()
+
+	select {
+	case <-drained:
+		return
+	case <-time.After(s.config.DrainTimeout):
+	}
+	s.logger.Warn("commands still running after the drain timeout are being killed", "drain_timeout", s.config.DrainTimeout)
+	killCommands()
+	<-drained
+}

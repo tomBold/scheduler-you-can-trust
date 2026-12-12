@@ -1,6 +1,8 @@
 package test
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -9,11 +11,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"scheduler-you-can-trust/internal/store"
 )
 
 const moduleRoot = ".."
@@ -107,6 +112,80 @@ func (s *service) isHealthy() bool {
 func (s *service) kill() {
 	_ = s.cmd.Process.Kill()
 	<-s.exited
+}
+
+func (s *service) call(t *testing.T, method, path string, requestBody any) (status int, responseBody []byte) {
+	t.Helper()
+	var encoded []byte
+	if requestBody != nil {
+		var err error
+		encoded, err = json.Marshal(requestBody)
+		require.NoError(t, err)
+	}
+	req, err := http.NewRequest(method, s.baseURL+path, bytes.NewReader(encoded))
+	require.NoError(t, err)
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	responseBody, readErr := io.ReadAll(resp.Body)
+	require.NoError(t, errors.Join(readErr, resp.Body.Close()))
+	return resp.StatusCode, responseBody
+}
+
+func callForJSON[T any](t *testing.T, s *service, method, path string, requestBody any, wantStatus int) T {
+	t.Helper()
+	status, responseBody := s.call(t, method, path, requestBody)
+	require.Equal(t, wantStatus, status, "%s %s: %s", method, path, responseBody)
+	var value T
+	require.NoError(t, json.Unmarshal(responseBody, &value), string(responseBody))
+	return value
+}
+
+func (s *service) createSchedule(t *testing.T, definition store.Definition) store.Schedule {
+	t.Helper()
+	return callForJSON[store.Schedule](t, s, http.MethodPost, "/schedules", definition, http.StatusCreated)
+}
+
+func (s *service) pause(t *testing.T, scheduleID string) {
+	t.Helper()
+	callForJSON[store.Schedule](t, s, http.MethodPost, "/schedules/"+scheduleID+"/pause", nil, http.StatusOK)
+}
+
+func (s *service) runsOldestFirst(t *testing.T, scheduleID string) []store.Run {
+	t.Helper()
+	page := callForJSON[struct {
+		Runs []store.Run `json:"runs"`
+	}](t, s, http.MethodGet, "/schedules/"+scheduleID+"/runs?limit=200", nil, http.StatusOK)
+	slices.Reverse(page.Runs)
+	return page.Runs
+}
+
+func (s *service) pauseAndWaitUntilNothingIsRunning(t *testing.T, scheduleID string) []store.Run {
+	t.Helper()
+	s.pause(t, scheduleID)
+	var runs []store.Run
+	require.Eventually(t, func() bool {
+		runs = s.runsOldestFirst(t, scheduleID)
+		return len(withStatus(runs, store.StatusRunning)) == 0
+	}, 30*time.Second, 100*time.Millisecond, "a run was left running")
+	return runs
+}
+
+func withStatus(runs []store.Run, status string) []store.Run {
+	var matching []store.Run
+	for _, run := range runs {
+		if run.Status == status {
+			matching = append(matching, run)
+		}
+	}
+	return matching
+}
+
+func requireShell(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh is not installed; these tests run in Docker")
+	}
 }
 
 func freeLoopbackAddr(t *testing.T) string {
