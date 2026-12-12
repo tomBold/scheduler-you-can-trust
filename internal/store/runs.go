@@ -119,6 +119,16 @@ func (s *Store) ListRunsNewestFirst(ctx context.Context, scheduleID string, olde
 	return collect(rows, scanRun)
 }
 
+func (s *Store) DeleteFinishedRunsDueBefore(ctx context.Context, cutoff time.Time) (deleted int64, err error) {
+	result, err := s.db.ExecContext(ctx,
+		`DELETE FROM runs WHERE status <> ? AND COALESCE(last_due_at, due_at) < ?`,
+		StatusRunning, toMillis(cutoff))
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 func (s *Store) DueScheduleIDs(ctx context.Context, now time.Time) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id FROM schedules WHERE paused = 0 AND deleted_at IS NULL AND next_due_at <= ? ORDER BY next_due_at, id`,

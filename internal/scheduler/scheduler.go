@@ -15,7 +15,8 @@ import (
 )
 
 const (
-	PollInterval = time.Second
+	PollInterval        = time.Second
+	HistoryTrimInterval = time.Hour
 
 	RunIDEnv = "SCHEDULER_RUN_ID"
 
@@ -23,10 +24,11 @@ const (
 )
 
 type Config struct {
-	Grace           time.Duration
-	MaxRuntime      time.Duration
-	DrainTimeout    time.Duration
-	CrashAfterClaim bool
+	Grace            time.Duration
+	MaxRuntime       time.Duration
+	DrainTimeout     time.Duration
+	HistoryRetention time.Duration
+	CrashAfterClaim  bool
 }
 
 type Scheduler struct {
@@ -58,15 +60,32 @@ func (s *Scheduler) Run(ctx context.Context) {
 
 	ticker := time.NewTicker(PollInterval)
 	defer ticker.Stop()
+	trimTicker := time.NewTicker(HistoryTrimInterval)
+	defer trimTicker.Stop()
 
+	s.trimHistory()
 	for ctx.Err() == nil {
 		s.dispatchDue(ctx, commandsMayRun)
 		select {
 		case <-ctx.Done():
 		case <-ticker.C:
+		case <-trimTicker.C:
+			s.trimHistory()
 		}
 	}
 	s.drain(killCommands)
+}
+
+func (s *Scheduler) trimHistory() {
+	cutoff := Now().Add(-s.config.HistoryRetention)
+	deleted, err := s.store.DeleteFinishedRunsDueBefore(context.Background(), cutoff)
+	if err != nil {
+		s.logger.Error("could not remove old runs from the history", "error", err)
+		return
+	}
+	if deleted > 0 {
+		s.logger.Info("removed runs older than the history retention", "runs", deleted, "retention", s.config.HistoryRetention.String())
+	}
 }
 
 func (s *Scheduler) dispatchDue(ctx, commandsMayRun context.Context) {

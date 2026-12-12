@@ -32,7 +32,7 @@ flowchart LR
             runsApi["Run history<br/>GET /schedules/{id}/runs"]
             transferApi["Export and import<br/>GET /schedules/export<br/>POST /schedules/import"]
         end
-        tickLoop["Scheduler<br/>recovery at start,<br/>then a tick every second"]
+        tickLoop["Scheduler<br/>recovery at start,<br/>then a tick every second,<br/>trims old history hourly"]
         executor["Executor<br/>runs one command<br/>per claimed run"]
     end
 
@@ -186,6 +186,7 @@ Not proven: that no interleaving at all can break it. That rests on the unique c
 - **Delete** is soft, so the run history stays readable. A run in progress finishes.
 - **Import** is an upsert by id and never deletes. It keeps `next_due_at` unless the schedule is new, its cron, interval or timezone changed, or it goes from paused or deleted to active; then it is computed from now. So importing the same JSON twice changes nothing.
 - **Run rows keep a copy of the command**, so history stays true after an import changes the schedule.
+- **History retention (30 days by default).** Finished runs whose due time is older than this are deleted, at start-up and then once an hour, so the table does not grow without end. A run that is still `running` is never deleted. Schedules are not touched.
 - **No retries**, also not after a non-zero exit. A retry is a second start of the same occurrence.
 
 ## Designs I dropped
@@ -202,7 +203,8 @@ Things the brief did not say.
 - **Who calls the API.** Trusted callers only. There is no authentication, and the API runs shell commands by design. Compose publishes the port on `127.0.0.1` only.
 - **One process per database file.** The brief says one instance. Nothing enforces it; a second process on the same file would mark the first one's runs `interrupted` while they are running.
 - **What survives.** The database survives the loss of the process or the container while the volume is intact. It does not survive the loss of the disk.
-- **Clock.** The system clock is roughly right and does not jump. A backwards jump delays runs; it cannot cause a second start, because of the unique constraint.
+- **Clock.** The system clock is roughly right and does not jump. A backwards jump delays runs. It cannot cause a second start: dispatch only ever moves `next_due_at` forward, and the unique constraint covers a resume or import after the jump for as long as the run's row is kept.
+- **Thirty days of run history is enough** to find out why a run did not happen. `SCHEDULER_HISTORY_RETENTION` changes it.
 - **Late is worse than never** past the grace period. A caller who wants the opposite can raise `SCHEDULER_GRACE`.
 - **Skipping is the right answer to overlap.** Running two copies of the same job side by side is the less safe default.
 
@@ -211,5 +213,5 @@ Things the brief did not say.
 - **A command that outlives the service.** In Docker, when the service dies the container stops and its commands die with it. Outside a container, a command can keep running after the service is killed and finish on its own; its run still says `interrupted`. In that case the next occurrence can start while the old command is still running, so the overlap rule is not kept after a kill of the service process alone.
 - **Processes a command puts in the background** and leaves behind are not tracked. A timeout or shutdown kills the process group, but a process that left the group escapes.
 - **A result that cannot be saved.** If the database write after a command ends fails, the run stays `running` (and the schedule keeps being skipped) until the next restart marks it `interrupted`. The error is logged.
-- **History is never trimmed.**
+- **Deleted schedules stay in the database.** Delete is soft so that history stays readable; only runs are trimmed, never schedules.
 - **Request bodies are limited to 1 MB.** An import is one request body (the JSON array that export returns), so a larger set of schedules has to be sent as several imports.

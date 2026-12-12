@@ -32,14 +32,15 @@ go run ./cmd/scheduler
 
 ### Settings
 
-| Variable                  | Default        | Meaning                                                                     |
-| ------------------------- | -------------- | --------------------------------------------------------------------------- |
-| `SCHEDULER_ADDR`          | `:8080`        | Address the HTTP server listens on                                          |
-| `SCHEDULER_DB`            | `scheduler.db` | Path of the SQLite file (`/data/scheduler.db` in the container)             |
-| `SCHEDULER_GRACE`         | `1m`           | How late an occurrence may still be started; later than this it is `missed` |
-| `SCHEDULER_MAX_RUNTIME`   | `1h`           | A command running longer than this is killed and saved as `failed`          |
-| `SCHEDULER_DRAIN_TIMEOUT` | `30s`          | On SIGTERM, how long to wait for running commands before killing them       |
-| `SCHEDULER_FAILPOINT`     | empty          | Tests only: `crash-after-claim` makes the service exit right after a claim  |
+| Variable                      | Default        | Meaning                                                                       |
+| ----------------------------- | -------------- | ----------------------------------------------------------------------------- |
+| `SCHEDULER_ADDR`              | `:8080`        | Address the HTTP server listens on                                            |
+| `SCHEDULER_DB`                | `scheduler.db` | Path of the SQLite file (`/data/scheduler.db` in the container)               |
+| `SCHEDULER_GRACE`             | `1m`           | How late an occurrence may still be started; later than this it is `missed`   |
+| `SCHEDULER_MAX_RUNTIME`       | `1h`           | A command running longer than this is killed and saved as `failed`            |
+| `SCHEDULER_DRAIN_TIMEOUT`     | `30s`          | On SIGTERM, how long to wait for running commands before killing them         |
+| `SCHEDULER_HISTORY_RETENTION` | `720h`         | Finished runs due longer ago than this are removed from the history (30 days) |
+| `SCHEDULER_FAILPOINT`         | empty          | Tests only: `crash-after-claim` makes the service exit right after a claim    |
 
 ## How to run the tests
 
@@ -220,8 +221,7 @@ What I would do next, in this order:
 2. Add a way to re-run an `interrupted` or `missed` run by hand. At-most-once leaves that decision to a person, and today the person has no tool for it
 3. Keep the command's output and serve it through the API, so a failed run can be investigated without the service logs
 4. Add `/metrics` with counts per run status, so `interrupted` and `missed` runs can raise an alert instead of waiting to be looked up
-5. Trim old run history, with a retention period that can be set
-6. Take a lock on the database file at start-up, so a second process on the same file refuses to start
+5. Take a lock on the database file at start-up, so a second process on the same file refuses to start
 
 ## Time spent
 
