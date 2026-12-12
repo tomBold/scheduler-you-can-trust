@@ -20,11 +20,12 @@ const (
 
 	RunIDEnv = "SCHEDULER_RUN_ID"
 
-	FailpointCrashAfterClaim = "crash-after-claim"
-	FailpointExitCode        = 70
+	FailpointCrashAfterClaim  = "crash-after-claim"
+	FailpointCrashAfterLaunch = "crash-after-launch"
+	FailpointExitCode         = 70
 )
 
-var Failpoints = []string{FailpointCrashAfterClaim}
+var Failpoints = []string{FailpointCrashAfterClaim, FailpointCrashAfterLaunch}
 
 type Config struct {
 	Grace            time.Duration
@@ -163,6 +164,7 @@ func (s *Scheduler) execute(commandsMayRun context.Context, claim store.Claim) {
 		Dir:        claim.Schedule.Workdir,
 		MaxRuntime: s.config.MaxRuntime,
 	}, func(startedAt time.Time) {
+		s.crashIfFailpointIs(FailpointCrashAfterLaunch, claim.RunID)
 		if err := s.store.MarkStarted(ctx, claim.RunID, startedAt); err != nil {
 			log.Error("command started but the start time could not be saved", "error", err)
 		}

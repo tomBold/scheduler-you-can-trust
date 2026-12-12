@@ -167,3 +167,21 @@ func TestRunClaimedButNotYetLaunchedWhenTheServiceDiesIsInterruptedAndNeverStart
 	assert.Zero(t, commands.startsPerRunID(t)[claimedOnly.ID], "a run that was claimed before the crash must never be started")
 	commands.assertNoOccurrenceWasStartedTwice(t, runs)
 }
+
+func TestRunLaunchedButNotYetSavedAsStartedWhenTheServiceDiesIsInterruptedAndNeverStartedAgain(t *testing.T) {
+	requireShell(t)
+	t.Parallel()
+	commands := newMarker(t)
+
+	runs := historyAfterTheServiceDiesAtTheFailpointInItsFirstRunAndIsRestarted(t, scheduler.FailpointCrashAfterLaunch, commands)
+
+	launchedOnly := runs[0]
+	assert.Equal(t, store.StatusInterrupted, launchedOnly.Status)
+	assert.Contains(t, launchedOnly.Reason, "may never have started")
+	assert.NotNil(t, launchedOnly.ClaimedAt)
+	assert.Nil(t, launchedOnly.StartedAt, "the service died before it could save the start time")
+	assert.Nil(t, launchedOnly.ExitCode)
+
+	assert.Equal(t, 1, commands.startsPerRunID(t)[launchedOnly.ID], "the command did start, and it was started exactly once")
+	commands.assertNoOccurrenceWasStartedTwice(t, runs)
+}

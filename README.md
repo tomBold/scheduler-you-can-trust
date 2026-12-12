@@ -40,7 +40,12 @@ go run ./cmd/scheduler
 | `SCHEDULER_MAX_RUNTIME`       | `1h`           | A command running longer than this is killed and saved as `failed`            |
 | `SCHEDULER_DRAIN_TIMEOUT`     | `30s`          | On SIGTERM, how long to wait for running commands before killing them         |
 | `SCHEDULER_HISTORY_RETENTION` | `720h`         | Finished runs due longer ago than this are removed from the history (30 days) |
-| `SCHEDULER_FAILPOINT`         | empty          | Tests only: `crash-after-claim` makes the service exit right after a claim    |
+| `SCHEDULER_FAILPOINT`         | empty          | Tests only: the service exits on purpose at the named point of a run          |
+
+`SCHEDULER_FAILPOINT` takes one of:
+
+- `crash-after-claim`: exit after the claim is saved, before the command is launched
+- `crash-after-launch`: exit after the command is launched, before its start time is saved
 
 ## How to run the tests
 
@@ -66,6 +71,7 @@ The tests that matter most are in `test/`. They build the real binary, run it as
 | ---------------------------- | ------------------------------------------------------------------------------------- |
 | `test/kill_test.go`          | The kill test: SIGKILL the service mid-run, restart, check nothing is started twice   |
 | `test/kill_test.go`          | Crash between the claim and the launch: the command must never start                  |
+| `test/kill_test.go`          | Crash between the launch and saving the start time: the command is not started again  |
 | `test/scheduling_test.go`    | Results, failure, timeout, pause, overlap, missed during downtime, history trimmed    |
 | `test/shutdown_unix_test.go` | SIGTERM lets a running command finish; after the drain timeout it is killed and saved |
 | `test/chaos_unix_test.go`    | Chaos: random kills and stops while commands fail at random, then checks the history  |
