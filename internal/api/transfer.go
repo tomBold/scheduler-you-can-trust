@@ -59,7 +59,7 @@ func validForImport(def store.Definition, seen map[string]bool, now time.Time) (
 		return time.Time{}, fmt.Errorf("id %q cannot be used: GET /schedules/%s is the export endpoint", def.ID, def.ID)
 	}
 	if seen[def.ID] {
-		return time.Time{}, fmt.Errorf("id appears more than once in the file")
+		return time.Time{}, fmt.Errorf("id appears more than once in the import")
 	}
 	if err := scheduler.Validate(def); err != nil {
 		return time.Time{}, err

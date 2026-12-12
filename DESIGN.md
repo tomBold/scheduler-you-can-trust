@@ -109,7 +109,7 @@ Not proven: that no interleaving at all can break it. That rests on the unique c
 - **Pause.** A paused schedule is not dispatched. A run in progress finishes. Occurrences during the pause are not recorded, because the pause was asked for.
 - **Resume** starts from the next due time after now. Nothing is caught up.
 - **Delete** is soft, so the run history stays readable. A run in progress finishes.
-- **Import** is an upsert by id and never deletes. It keeps `next_due_at` unless the schedule is new, its cron, interval or timezone changed, or it goes from paused or deleted to active; then it is computed from now. So the same file twice changes nothing.
+- **Import** is an upsert by id and never deletes. It keeps `next_due_at` unless the schedule is new, its cron, interval or timezone changed, or it goes from paused or deleted to active; then it is computed from now. So importing the same JSON twice changes nothing.
 - **Run rows keep a copy of the command**, so history stays true after an import changes the schedule.
 - **No retries**, also not after a non-zero exit. A retry is a second start of the same occurrence.
 
@@ -138,4 +138,4 @@ Things the brief did not say.
 - **A result that cannot be saved.** If the database write after a command ends fails, the run stays `running` (and the schedule keeps being skipped) until the next restart marks it `interrupted`. The error is logged.
 - **`skipped` rows are not merged.** A one-second schedule with a one-hour command writes a `skipped` row every second.
 - **History is never trimmed.**
-- **Request bodies are limited to 1 MB**, which also limits the size of an import file.
+- **Request bodies are limited to 1 MB.** An import is one request body (the JSON array that export returns), so a larger set of schedules has to be sent as several imports.

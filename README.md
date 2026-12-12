@@ -171,10 +171,10 @@ A field is `null` when it is unknown or does not apply (for example `exit_code` 
 `GET /schedules/export` returns the schedules as an array of the objects above, each with its `id` and `paused` flag. `POST /schedules/import` takes the same array.
 
 - Import matches by `id`: an unknown id is created, a known one is updated. A deleted schedule with that id is restored. Run history is never touched.
-- Schedules that are not in the file are left alone.
+- Schedules that are not in the array are left alone.
 - If any entry is invalid, nothing is imported.
 - An id must be 1 to 64 letters, digits, `_` or `-`. The id `export` is rejected, because `GET /schedules/export` is the export endpoint.
-- Importing the same file twice changes nothing the second time.
+- Importing the same array twice changes nothing the second time.
 - The response is `{"created": 1, "updated": 2}`.
 
 ## Layout
