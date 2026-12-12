@@ -20,12 +20,13 @@ const (
 
 	RunIDEnv = "SCHEDULER_RUN_ID"
 
-	FailpointCrashAfterClaim  = "crash-after-claim"
-	FailpointCrashAfterLaunch = "crash-after-launch"
-	FailpointExitCode         = 70
+	FailpointCrashAfterClaim   = "crash-after-claim"
+	FailpointCrashAfterLaunch  = "crash-after-launch"
+	FailpointCrashBeforeResult = "crash-before-result"
+	FailpointExitCode          = 70
 )
 
-var Failpoints = []string{FailpointCrashAfterClaim, FailpointCrashAfterLaunch}
+var Failpoints = []string{FailpointCrashAfterClaim, FailpointCrashAfterLaunch, FailpointCrashBeforeResult}
 
 type Config struct {
 	Grace            time.Duration
@@ -170,6 +171,7 @@ func (s *Scheduler) execute(commandsMayRun context.Context, claim store.Claim) {
 		}
 	})
 
+	s.crashIfFailpointIs(FailpointCrashBeforeResult, claim.RunID)
 	outcome := s.outcomeOf(result)
 	if err := s.store.FinishRun(ctx, claim.RunID, outcome); err != nil {
 		log.Error("command ended but the result could not be saved; the run stays running until the next restart marks it interrupted",

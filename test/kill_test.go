@@ -185,3 +185,22 @@ func TestRunLaunchedButNotYetSavedAsStartedWhenTheServiceDiesIsInterruptedAndNev
 	assert.Equal(t, 1, commands.startsPerRunID(t)[launchedOnly.ID], "the command did start, and it was started exactly once")
 	commands.assertNoOccurrenceWasStartedTwice(t, runs)
 }
+
+func TestRunWhoseCommandEndedButWhoseResultWasNotSavedWhenTheServiceDiesIsInterruptedAndNeverStartedAgain(t *testing.T) {
+	requireShell(t)
+	t.Parallel()
+	commands := newMarker(t)
+
+	runs := historyAfterTheServiceDiesAtTheFailpointInItsFirstRunAndIsRestarted(t, scheduler.FailpointCrashBeforeResult, commands)
+
+	endedUnsaved := runs[0]
+	assert.Equal(t, store.StatusInterrupted, endedUnsaved.Status)
+	assert.Contains(t, endedUnsaved.Reason, "outcome is unknown")
+	assert.NotNil(t, endedUnsaved.StartedAt)
+	assert.Nil(t, endedUnsaved.FinishedAt, "the service died before it could save the result")
+	assert.Nil(t, endedUnsaved.ExitCode)
+
+	assert.Contains(t, commands.lines(t), fmt.Sprintf("end %d", endedUnsaved.ID), "the command ran to its end before the service died")
+	assert.Equal(t, 1, commands.startsPerRunID(t)[endedUnsaved.ID], "work that was completed must not be started a second time")
+	commands.assertNoOccurrenceWasStartedTwice(t, runs)
+}
