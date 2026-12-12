@@ -59,11 +59,16 @@ func (m marker) startsPerRunID(t *testing.T) map[int64]int {
 	return starts
 }
 
-func (m marker) assertEveryStartBelongsToOneClaimedRun(t *testing.T, runs []store.Run) {
+func (m marker) assertNoOccurrenceWasStartedTwice(t *testing.T, runs []store.Run) {
 	t.Helper()
 	claimed := map[int64]bool{}
+	runsPerDueTime := map[time.Time]int{}
 	for _, run := range runs {
 		claimed[run.ID] = run.ClaimedAt != nil
+		runsPerDueTime[run.DueAt]++
+	}
+	for dueAt, count := range runsPerDueTime {
+		assert.Equal(t, 1, count, "the occurrence due at %s has %d runs", dueAt, count)
 	}
 	for runID, starts := range m.startsPerRunID(t) {
 		assert.Equal(t, 1, starts, "run %d was started %d times", runID, starts)
@@ -125,7 +130,7 @@ func TestRunCutOffByKillingTheServiceIsInterruptedAndNeverStartedAgain(t *testin
 	assert.Nil(t, cutOff.ExitCode)
 
 	assert.Equal(t, 1, commands.startsPerRunID(t)[cutOff.ID], "the interrupted run must not be started a second time")
-	commands.assertEveryStartBelongsToOneClaimedRun(t, runs)
+	commands.assertNoOccurrenceWasStartedTwice(t, runs)
 	assert.Greater(t, runs[len(runs)-1].ID, cutOff.ID, "the schedule kept running later occurrences after the restart")
 }
 
@@ -150,5 +155,5 @@ func TestRunClaimedButNotYetLaunchedWhenTheServiceDiesIsInterruptedAndNeverStart
 	assert.Nil(t, claimedOnly.ExitCode)
 
 	assert.Zero(t, commands.startsPerRunID(t)[claimedOnly.ID], "a run that was claimed before the crash must never be started")
-	commands.assertEveryStartBelongsToOneClaimedRun(t, runs)
+	commands.assertNoOccurrenceWasStartedTwice(t, runs)
 }
