@@ -15,14 +15,14 @@ const longEnoughForTheClockToMove = 5 * time.Millisecond
 
 func (a *testAPI) export() string {
 	a.t.Helper()
-	rec := a.do(http.MethodGet, "/export", "")
+	rec := a.do(http.MethodGet, "/schedules/export", "")
 	require.Equal(a.t, http.StatusOK, rec.Code, rec.Body.String())
 	return rec.Body.String()
 }
 
 func (a *testAPI) importFile(file string) store.ImportResult {
 	a.t.Helper()
-	rec := a.do(http.MethodPost, "/import", file)
+	rec := a.do(http.MethodPost, "/schedules/import", file)
 	require.Equal(a.t, http.StatusOK, rec.Code, rec.Body.String())
 	return decode[store.ImportResult](a.t, rec)
 }
@@ -124,19 +124,20 @@ func TestImportDoesNotRemoveSchedulesMissingFromTheFile(t *testing.T) {
 func TestImportWithOneInvalidScheduleImportsNothing(t *testing.T) {
 	valid := `{"id": "valid", "interval": "1m", "command": "true"}`
 	invalidFiles := map[string]string{
-		"not an array":     valid,
-		"missing id":       `[` + valid + `, {"interval": "1m", "command": "true"}]`,
-		"unsafe id":        `[` + valid + `, {"id": "a/b", "interval": "1m", "command": "true"}]`,
-		"repeated id":      `[` + valid + `, ` + valid + `]`,
-		"malformed cron":   `[` + valid + `, {"id": "bad", "cron": "every day", "command": "true"}]`,
-		"unknown timezone": `[` + valid + `, {"id": "bad", "cron": "* * * * *", "timezone": "Mars/Olympus", "command": "true"}]`,
-		"unknown field":    `[` + valid + `, {"id": "bad", "interval": "1m", "command": "true", "next_due_at": "2026-01-01T00:00:00Z"}]`,
+		"not an array":          valid,
+		"missing id":            `[` + valid + `, {"interval": "1m", "command": "true"}]`,
+		"unsafe id":             `[` + valid + `, {"id": "a/b", "interval": "1m", "command": "true"}]`,
+		"repeated id":           `[` + valid + `, ` + valid + `]`,
+		"id of the export path": `[` + valid + `, {"id": "export", "interval": "1m", "command": "true"}]`,
+		"malformed cron":        `[` + valid + `, {"id": "bad", "cron": "every day", "command": "true"}]`,
+		"unknown timezone":      `[` + valid + `, {"id": "bad", "cron": "* * * * *", "timezone": "Mars/Olympus", "command": "true"}]`,
+		"unknown field":         `[` + valid + `, {"id": "bad", "interval": "1m", "command": "true", "next_due_at": "2026-01-01T00:00:00Z"}]`,
 	}
 	for name, file := range invalidFiles {
 		t.Run(name, func(t *testing.T) {
 			a := newTestAPI(t)
 
-			rec := a.do(http.MethodPost, "/import", file)
+			rec := a.do(http.MethodPost, "/schedules/import", file)
 
 			assert.Equal(t, http.StatusBadRequest, rec.Code)
 			assert.NotEmpty(t, decode[map[string]string](t, rec)["error"])

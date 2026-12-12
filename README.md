@@ -103,8 +103,8 @@ JSON in, JSON out. Times are UTC in RFC 3339 format. An error is `{"error": "...
 | `POST /schedules/{id}/pause`  | `200`   | Stop dispatching the schedule; a run in progress finishes |
 | `POST /schedules/{id}/resume` | `200`   | Dispatch again, starting from the next due time after now |
 | `GET /schedules/{id}/runs`    | `200`   | Run history, newest first, paginated                      |
-| `GET /export`                 | `200`   | All schedules as a JSON array                             |
-| `POST /import`                | `200`   | Create or update schedules from that array                |
+| `GET /schedules/export`       | `200`   | All schedules as a JSON array                             |
+| `POST /schedules/import`      | `200`   | Create or update schedules from that array                |
 | `GET /healthz`                | `200`   | `{"status":"ok"}`                                         |
 
 ### Schedule
@@ -168,11 +168,12 @@ A field is `null` when it is unknown or does not apply (for example `exit_code` 
 
 ### Export and import
 
-`GET /export` returns the schedules as an array of the objects above, each with its `id` and `paused` flag. `POST /import` takes the same array.
+`GET /schedules/export` returns the schedules as an array of the objects above, each with its `id` and `paused` flag. `POST /schedules/import` takes the same array.
 
 - Import matches by `id`: an unknown id is created, a known one is updated. A deleted schedule with that id is restored. Run history is never touched.
 - Schedules that are not in the file are left alone.
 - If any entry is invalid, nothing is imported.
+- An id must be 1 to 64 letters, digits, `_` or `-`. The id `export` is rejected, because `GET /schedules/export` is the export endpoint.
 - Importing the same file twice changes nothing the second time.
 - The response is `{"created": 1, "updated": 2}`.
 

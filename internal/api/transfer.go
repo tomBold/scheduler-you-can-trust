@@ -12,6 +12,8 @@ import (
 
 var importableID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
+const idTakenByTheExportPath = "export"
+
 func (h *handler) exportSchedules(w http.ResponseWriter, r *http.Request) {
 	definitions, err := h.store.ExportDefinitions(r.Context())
 	if err != nil {
@@ -52,6 +54,9 @@ func (h *handler) importSchedules(w http.ResponseWriter, r *http.Request) {
 func validForImport(def store.Definition, seen map[string]bool, now time.Time) (nextDueAt time.Time, err error) {
 	if !importableID.MatchString(def.ID) {
 		return time.Time{}, fmt.Errorf("id must match %s", importableID)
+	}
+	if def.ID == idTakenByTheExportPath {
+		return time.Time{}, fmt.Errorf("id %q cannot be used: GET /schedules/%s is the export endpoint", def.ID, def.ID)
 	}
 	if seen[def.ID] {
 		return time.Time{}, fmt.Errorf("id appears more than once in the file")
