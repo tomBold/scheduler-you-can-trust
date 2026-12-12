@@ -19,7 +19,7 @@ const (
 
 	RunIDEnv = "SCHEDULER_RUN_ID"
 
-	crashAfterClaimExitCode = 70
+	CrashAfterClaimExitCode = 70
 )
 
 type Config struct {
@@ -97,7 +97,7 @@ func (s *Scheduler) dispatchDue(ctx, commandsMayRun context.Context) {
 		}
 		if s.config.CrashAfterClaim {
 			s.logger.Error("failpoint crash-after-claim: exiting after the claim commit, before the launch", "run_id", claim.RunID)
-			os.Exit(crashAfterClaimExitCode)
+			os.Exit(CrashAfterClaimExitCode)
 		}
 		s.inFlight.Add(1)
 		go s.execute(commandsMayRun, *claim)
