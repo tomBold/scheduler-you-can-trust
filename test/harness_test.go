@@ -153,11 +153,21 @@ func (s *service) pause(t *testing.T, scheduleID string) {
 
 func (s *service) runsOldestFirst(t *testing.T, scheduleID string) []store.Run {
 	t.Helper()
-	page := callForJSON[struct {
-		Runs []store.Run `json:"runs"`
-	}](t, s, http.MethodGet, "/schedules/"+scheduleID+"/runs?limit=200", nil, http.StatusOK)
-	slices.Reverse(page.Runs)
-	return page.Runs
+	var runs []store.Run
+	olderPage := ""
+	for {
+		page := callForJSON[struct {
+			Runs       []store.Run `json:"runs"`
+			NextCursor *string     `json:"next_cursor"`
+		}](t, s, http.MethodGet, "/schedules/"+scheduleID+"/runs?limit=200"+olderPage, nil, http.StatusOK)
+		runs = append(runs, page.Runs...)
+		if page.NextCursor == nil {
+			break
+		}
+		olderPage = "&cursor=" + *page.NextCursor
+	}
+	slices.Reverse(runs)
+	return runs
 }
 
 func (s *service) pauseAndWaitUntilNothingIsRunning(t *testing.T, scheduleID string) []store.Run {
