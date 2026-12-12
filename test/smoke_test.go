@@ -8,15 +8,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestServiceStartsAndRestartsAfterKill(t *testing.T) {
-	first := startService(t)
+func TestServiceStartsAndRestartsOnTheSameDatabaseAfterKill(t *testing.T) {
+	databasePath := newDatabasePath(t)
+	first := startService(t, databasePath)
 	assertHealthy(t, first)
 
 	first.kill()
 	_, _, err := first.healthz()
 	require.Error(t, err, "the killed service must no longer answer")
 
-	second := startService(t)
+	second := startService(t, databasePath)
 	assertHealthy(t, second)
 }
 

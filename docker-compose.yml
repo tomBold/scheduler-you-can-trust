@@ -7,6 +7,7 @@ services:
       - "8080:8080"
     environment:
       SCHEDULER_ADDR: ":8080"
+      SCHEDULER_DB: /data/scheduler.db
     volumes:
       - scheduler-data:/data
     init: true

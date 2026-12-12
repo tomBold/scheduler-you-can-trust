@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -11,11 +12,13 @@ import (
 	"time"
 
 	"scheduler-you-can-trust/internal/api"
+	"scheduler-you-can-trust/internal/store"
 )
 
 const (
-	defaultAddr     = ":8080"
-	shutdownTimeout = 10 * time.Second
+	defaultAddr         = ":8080"
+	defaultDatabasePath = "scheduler.db"
+	httpShutdownTimeout = 10 * time.Second
 )
 
 func main() {
@@ -28,25 +31,40 @@ func main() {
 	}
 }
 
+func envOr(name, fallback string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return fallback
+}
+
 func run(logger *slog.Logger) error {
-	addr := os.Getenv("SCHEDULER_ADDR")
-	if addr == "" {
-		addr = defaultAddr
+	addr := envOr("SCHEDULER_ADDR", defaultAddr)
+	databasePath := envOr("SCHEDULER_DB", defaultDatabasePath)
+
+	st, err := store.Open(databasePath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	srv := &http.Server{
-		Addr:              addr,
-		Handler:           api.NewHandler(),
+		Handler:           api.NewHandler(st, logger),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
 	serveErr := make(chan error, 1)
 	go func() {
-		logger.Info("http server listening", "addr", addr)
-		serveErr <- srv.ListenAndServe()
+		logger.Info("http server listening", "addr", addr, "database", databasePath)
+		serveErr <- srv.Serve(listener)
 	}()
 
 	select {
@@ -56,7 +74,7 @@ func run(logger *slog.Logger) error {
 		logger.Info("shutdown signal received")
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), httpShutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return err

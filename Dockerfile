@@ -14,5 +14,6 @@ CMD ["go", "test", "-count=1", "./..."]
 FROM alpine:3.22 AS runtime
 COPY --from=build /out/scheduler /usr/local/bin/scheduler
 ENV SCHEDULER_ADDR=:8080
+ENV SCHEDULER_DB=/data/scheduler.db
 EXPOSE 8080
 ENTRYPOINT ["scheduler"]

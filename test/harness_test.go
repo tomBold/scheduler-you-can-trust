@@ -60,19 +60,30 @@ func buildBinaryOnce(t *testing.T) string {
 type service struct {
 	cmd     *exec.Cmd
 	baseURL string
+	exited  chan struct{}
 }
 
-func startService(t *testing.T) *service {
+func newDatabasePath(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(t.TempDir(), "scheduler.db")
+}
+
+func startService(t *testing.T, databasePath string, extraEnv ...string) *service {
 	t.Helper()
 	addr := freeLoopbackAddr(t)
 
 	cmd := exec.Command(buildBinaryOnce(t))
-	cmd.Env = append(os.Environ(), "SCHEDULER_ADDR="+addr)
+	cmd.Env = append(os.Environ(), "SCHEDULER_ADDR="+addr, "SCHEDULER_DB="+databasePath)
+	cmd.Env = append(cmd.Env, extraEnv...)
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
 	require.NoError(t, cmd.Start())
 
-	svc := &service{cmd: cmd, baseURL: "http://" + addr}
+	svc := &service{cmd: cmd, baseURL: "http://" + addr, exited: make(chan struct{})}
+	go func() {
+		_ = cmd.Wait()
+		close(svc.exited)
+	}()
 	t.Cleanup(svc.kill)
 
 	require.Eventually(t, svc.isHealthy, 10*time.Second, 50*time.Millisecond, "service did not become healthy")
@@ -95,7 +106,7 @@ func (s *service) isHealthy() bool {
 
 func (s *service) kill() {
 	_ = s.cmd.Process.Kill()
-	_ = s.cmd.Wait()
+	<-s.exited
 }
 
 func freeLoopbackAddr(t *testing.T) string {
