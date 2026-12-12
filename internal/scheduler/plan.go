@@ -37,9 +37,14 @@ func PlanDispatch(schedule store.Schedule, previousRunStillRunning bool, now tim
 
 	plan := store.DispatchPlan{NextDueAt: nextDue}
 	latestIsTooLate := now.Sub(latestDue) > grace
+	moreAreDueAfterThisBatch := !nextDue.After(now)
 
 	if latestIsTooLate {
 		plan.Runs = append(plan.Runs, missedRange(firstDue, latestDue, dueCount, reasonPastGrace(grace)))
+		return plan, nil
+	}
+	if moreAreDueAfterThisBatch {
+		plan.Runs = append(plan.Runs, missedRange(firstDue, latestDue, dueCount, reasonLaterOccurrenceWasDue))
 		return plan, nil
 	}
 	if dueCount > 1 {

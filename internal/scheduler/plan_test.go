@@ -97,3 +97,28 @@ func TestVeryLongBacklogIsWorkedOffInBoundedBatchesWithoutLosingCount(t *testing
 	assert.Equal(t, firstDue.Add(maxOccurrencesPerDispatch*time.Second), plan.NextDueAt,
 		"the next dispatch continues exactly where this batch stopped")
 }
+
+func TestBatchThatDoesNotReachTheLatestDueOccurrenceStartsNothing(t *testing.T) {
+	everySecond := store.Schedule{Definition: every("1s"), NextDueAt: firstDue}
+	startOfSecondBatch := firstDue.Add(maxOccurrencesPerDispatch * time.Second)
+	lastOfFirstBatch := startOfSecondBatch.Add(-time.Second)
+	thirtySecondsIntoTheSecondBatch := startOfSecondBatch.Add(30 * time.Second)
+
+	firstBatch, err := PlanDispatch(everySecond, false, thirtySecondsIntoTheSecondBatch, oneMinuteGrace)
+
+	require.NoError(t, err)
+	assert.Equal(t, []store.PlannedRun{
+		{DueAt: firstDue, LastDueAt: &lastOfFirstBatch, OccurrenceCount: maxOccurrencesPerDispatch, Status: store.StatusMissed, Reason: reasonLaterOccurrenceWasDue},
+	}, firstBatch.Runs, "the last occurrence of the batch is inside the grace period, but it is not the latest one that is due")
+	assert.Equal(t, startOfSecondBatch, firstBatch.NextDueAt)
+
+	everySecond.NextDueAt = firstBatch.NextDueAt
+	secondBatch, err := PlanDispatch(everySecond, false, thirtySecondsIntoTheSecondBatch, oneMinuteGrace)
+
+	require.NoError(t, err)
+	lastMissed := thirtySecondsIntoTheSecondBatch.Add(-time.Second)
+	assert.Equal(t, []store.PlannedRun{
+		{DueAt: startOfSecondBatch, LastDueAt: &lastMissed, OccurrenceCount: 30, Status: store.StatusMissed, Reason: reasonLaterOccurrenceWasDue},
+		{DueAt: thirtySecondsIntoTheSecondBatch, OccurrenceCount: 1, Status: store.StatusRunning},
+	}, secondBatch.Runs)
+}
