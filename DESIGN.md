@@ -18,6 +18,81 @@ Why not at-least-once: the commands are arbitrary shell. The service cannot know
 
 The guarantee is about the service starting a command. It says nothing about what the command does, or about processes the command starts and leaves behind.
 
+## The parts
+
+One process and one SQLite file. The HTTP API only reads and writes rows; it never starts a command. The scheduler is the only part that claims a run and starts a command.
+
+```mermaid
+flowchart LR
+    caller(["Caller"])
+
+    subgraph service ["Scheduler service: one process"]
+        subgraph api ["HTTP API: reads and writes rows, never starts a command"]
+            schedulesApi["Schedules<br/>POST /schedules<br/>GET /schedules<br/>GET /schedules/{id}<br/>DELETE /schedules/{id}<br/>POST /schedules/{id}/pause<br/>POST /schedules/{id}/resume"]
+            runsApi["Run history<br/>GET /schedules/{id}/runs"]
+            transferApi["Export and import<br/>GET /schedules/export<br/>POST /schedules/import"]
+        end
+        tickLoop["Scheduler<br/>recovery at start,<br/>then a tick every second"]
+        executor["Executor<br/>runs one command<br/>per claimed run"]
+    end
+
+    db[("SQLite file<br/>schedules, runs")]
+    command(["sh -c command"])
+
+    caller --> schedulesApi
+    caller --> runsApi
+    caller --> transferApi
+    schedulesApi -- "create, read, pause,<br/>resume, soft delete" --> db
+    runsApi -- "read runs" --> db
+    transferApi -- "read all, upsert by id" --> db
+    tickLoop -- "claim, start time, result" --> db
+    tickLoop -- "claimed run" --> executor
+    executor -- "start, wait, kill" --> command
+```
+
+The database has two tables. A schedule has many runs; a run is one due occurrence of its schedule (or, for `missed`, a range of them).
+
+```mermaid
+erDiagram
+    schedules ||--o{ runs : "has"
+
+    schedules {
+        TEXT id PK
+        TEXT name
+        TEXT cron_spec "empty for an interval schedule"
+        TEXT interval_spec "empty for a cron schedule"
+        TEXT timezone "IANA name"
+        TEXT command
+        TEXT env "JSON object"
+        TEXT workdir
+        INTEGER paused "0 or 1"
+        INTEGER next_due_at "moved forward by every dispatch"
+        INTEGER created_at
+        INTEGER deleted_at "null until deleted"
+    }
+
+    runs {
+        INTEGER id PK
+        TEXT schedule_id FK
+        INTEGER due_at "first or only due time"
+        INTEGER last_due_at "missed range only, else null"
+        INTEGER occurrence_count "1, or more for a missed range"
+        TEXT status "running, succeeded, failed, interrupted, missed, skipped"
+        TEXT reason
+        TEXT command "copy of what was dispatched"
+        INTEGER claimed_at "null if never claimed"
+        INTEGER started_at "null if no launch was recorded"
+        INTEGER finished_at "null if unknown"
+        INTEGER duration_ms "null if unknown"
+        INTEGER exit_code "null if unknown"
+    }
+```
+
+Every time column is UTC in milliseconds. Two constraints on `runs` are not visible in the drawing, and both carry weight:
+
+- `UNIQUE (schedule_id, due_at)`: an occurrence can have only one row.
+- A unique index on `schedule_id` for rows with status `running`: a schedule can have only one run in progress.
+
 ## How the code keeps the guarantee
 
 Three places, and the order between them is the whole point.
