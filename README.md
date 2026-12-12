@@ -212,6 +212,15 @@ Not verified:
 
 Known limits are listed in [DESIGN.md](DESIGN.md#known-limits).
 
+What I would do next, in this order:
+
+1. Automate the container-level kill test (`docker compose kill -s SIGKILL` mid-run), so the check done by hand runs in CI
+2. Add a way to re-run an `interrupted` or `missed` run by hand. At-most-once leaves that decision to a person, and today the person has no tool for it
+3. Keep the command's output and serve it through the API, so a failed run can be investigated without the service logs
+4. Add `/metrics` with counts per run status, so `interrupted` and `missed` runs can raise an alert instead of waiting to be looked up
+5. Merge consecutive `skipped` rows into one range row, the way `missed` rows already are, and trim old history
+6. Take a lock on the database file at start-up, so a second process on the same file refuses to start
+
 ## Time spent
 
 TODO: one line on how long this took.
