@@ -123,6 +123,7 @@ JSON in, JSON out. Times are UTC in RFC 3339 format. An error is `{"error": "...
 | `GET /schedules/export`       | `200`   | All schedules as a JSON array                             |
 | `POST /schedules/import`      | `200`   | Create or update schedules from that array                |
 | `GET /healthz`                | `200`   | `{"status":"ok"}`                                         |
+| `GET /metrics`                | `200`   | Counts per run status and schedule state, as plain text   |
 
 ### Schedule
 
@@ -194,6 +195,29 @@ A field is `null` when it is unknown or does not apply (for example `exit_code` 
 - Importing the same array twice changes nothing the second time.
 - The response is `{"created": 1, "updated": 2}`.
 
+### Metrics
+
+`GET /metrics` answers in the Prometheus text format, not JSON:
+
+```text
+# HELP scheduler_occurrences Due occurrences in the run history, by the status of their run.
+# TYPE scheduler_occurrences gauge
+scheduler_occurrences{status="running"} 1
+scheduler_occurrences{status="succeeded"} 412
+scheduler_occurrences{status="failed"} 3
+scheduler_occurrences{status="interrupted"} 1
+scheduler_occurrences{status="missed"} 7
+scheduler_occurrences{status="skipped"} 0
+# HELP scheduler_schedules Schedules that are not deleted, by state.
+# TYPE scheduler_schedules gauge
+scheduler_schedules{state="active"} 4
+scheduler_schedules{state="paused"} 1
+```
+
+- `scheduler_occurrences` counts occurrences, not rows: a `missed` row that covers 7 occurrences counts as 7.
+- The numbers are read from the database on every request, so they are the same after a restart.
+- They cover the history that is kept (30 days by default). A number goes down when old runs are removed, so alert on a value above zero or on a rise, not on a total since start.
+
 ## Layout
 
 | Path                  | Contents                                                                    |
@@ -215,7 +239,6 @@ Not built, on purpose (all are nice-to-haves or outside the brief):
 
 - Retries. A retry would be a second start of the same occurrence, which the guarantee forbids
 - Command output through the API. Output is discarded
-- `/metrics`
 - A way to re-run an `interrupted` or `missed` run by hand
 - An endpoint to edit a schedule. Use import, or delete and create
 - A limit on how many commands run at the same time
@@ -235,8 +258,7 @@ What I would do next, in this order:
 1. Automate the container-level kill test (`docker compose kill -s SIGKILL` mid-run), so the check done by hand runs in CI
 2. Add a way to re-run an `interrupted` or `missed` run by hand. At-most-once leaves that decision to a person, and today the person has no tool for it
 3. Keep the command's output and serve it through the API, so a failed run can be investigated without the service logs
-4. Add `/metrics` with counts per run status, so `interrupted` and `missed` runs can raise an alert instead of waiting to be looked up
-5. Take a lock on the database file at start-up, so a second process on the same file refuses to start
+4. Take a lock on the database file at start-up, so a second process on the same file refuses to start
 
 ## Time spent
 

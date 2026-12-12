@@ -21,6 +21,7 @@ func NewHandler(st *store.Store, logger *slog.Logger) http.Handler {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", handleHealthz)
+	mux.HandleFunc("GET /metrics", h.writeMetrics)
 	mux.HandleFunc("POST /schedules", h.createSchedule)
 	mux.HandleFunc("GET /schedules", h.listSchedules)
 	mux.HandleFunc("GET /schedules/{id}", h.getSchedule)

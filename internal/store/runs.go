@@ -16,6 +16,8 @@ const (
 	StatusSkipped     = "skipped"
 )
 
+var Statuses = []string{StatusRunning, StatusSucceeded, StatusFailed, StatusInterrupted, StatusMissed, StatusSkipped}
+
 type Run struct {
 	ID              int64      `json:"id"`
 	ScheduleID      string     `json:"schedule_id"`

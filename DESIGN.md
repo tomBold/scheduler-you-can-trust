@@ -31,6 +31,7 @@ flowchart LR
             schedulesApi["Schedules<br/>POST /schedules<br/>GET /schedules<br/>GET /schedules/{id}<br/>DELETE /schedules/{id}<br/>POST /schedules/{id}/pause<br/>POST /schedules/{id}/resume"]
             runsApi["Run history<br/>GET /schedules/{id}/runs"]
             transferApi["Export and import<br/>GET /schedules/export<br/>POST /schedules/import"]
+            metricsApi["Metrics<br/>GET /metrics"]
         end
         tickLoop["Scheduler<br/>recovery at start,<br/>then a tick every second,<br/>trims old history hourly"]
         executor["Executor<br/>runs one command<br/>per claimed run"]
@@ -42,9 +43,11 @@ flowchart LR
     caller --> schedulesApi
     caller --> runsApi
     caller --> transferApi
+    caller --> metricsApi
     schedulesApi -- "create, read, pause,<br/>resume, soft delete" --> db
     runsApi -- "read runs" --> db
     transferApi -- "read all, upsert by id" --> db
+    metricsApi -- "count runs and schedules" --> db
     tickLoop -- "claim, start time, result" --> db
     tickLoop -- "claimed run" --> executor
     executor -- "start, wait, kill" --> command
@@ -195,6 +198,7 @@ Not proven: that no interleaving at all can break it. That rests on the unique c
 - **Import** is an upsert by id and never deletes. It keeps `next_due_at` unless the schedule is new, its cron, interval or timezone changed, or it goes from paused or deleted to active; then it is computed from now. So importing the same JSON twice changes nothing.
 - **Run rows keep a copy of the command**, so history stays true after an import changes the schedule.
 - **History retention (30 days by default).** Finished runs whose due time is older than this are deleted, at start-up and then once an hour, so the table does not grow without end. A run that is still `running` is never deleted. Schedules are not touched.
+- **Metrics are counted from the database on every request**, not kept as counters in memory. `/metrics` reports occurrences per run status and schedules per state, in the Prometheus text format, written by hand without a client library. Counting from the database means a restart does not reset the numbers and they always agree with the run history. The price is that they cover only the history that is kept, so they can go down.
 - **No retries**, also not after a non-zero exit. A retry is a second start of the same occurrence.
 
 ## Designs I dropped
