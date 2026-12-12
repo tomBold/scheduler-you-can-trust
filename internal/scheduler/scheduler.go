@@ -90,9 +90,6 @@ func (s *Scheduler) trimHistory() {
 
 func (s *Scheduler) dispatchDue(ctx, commandsMayRun context.Context) {
 	now := Now()
-	planAtThisTick := func(schedule store.Schedule, previousRunStillRunning bool) (store.DispatchPlan, error) {
-		return PlanDispatch(schedule, previousRunStillRunning, now, s.config.Grace)
-	}
 
 	// Database calls here must not be cancelled by shutdown: a cancelled commit could leave it unknown whether a claim was written.
 	uncancellable := context.Background()
@@ -106,11 +103,18 @@ func (s *Scheduler) dispatchDue(ctx, commandsMayRun context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		var plan store.DispatchPlan
+		planAtThisTick := func(schedule store.Schedule, previousRunStillRunning bool) (store.DispatchPlan, error) {
+			var err error
+			plan, err = PlanDispatch(schedule, previousRunStillRunning, now, s.config.Grace)
+			return plan, err
+		}
 		claim, err := s.store.Dispatch(uncancellable, scheduleID, now, planAtThisTick)
 		if err != nil {
 			s.logger.Error("could not dispatch schedule", "schedule_id", scheduleID, "error", err)
 			continue
 		}
+		s.warnAboutOccurrencesNotStarted(scheduleID, plan)
 		if claim == nil {
 			continue
 		}
@@ -120,6 +124,17 @@ func (s *Scheduler) dispatchDue(ctx, commandsMayRun context.Context) {
 		}
 		s.inFlight.Add(1)
 		go s.execute(commandsMayRun, *claim)
+	}
+}
+
+func (s *Scheduler) warnAboutOccurrencesNotStarted(scheduleID string, plan store.DispatchPlan) {
+	for _, run := range plan.Runs {
+		if run.Status == store.StatusRunning {
+			continue
+		}
+		s.logger.Warn("occurrences were recorded in the run history and not started",
+			"schedule_id", scheduleID, "status", run.Status, "occurrences", run.OccurrenceCount,
+			"due_at", run.DueAt, "reason", run.Reason)
 	}
 }
 
