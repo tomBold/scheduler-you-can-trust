@@ -50,6 +50,8 @@ flowchart LR
     executor -- "start, wait, kill" --> command
 ```
 
+### Database
+
 The database has two tables. A schedule has many runs; a run is one due occurrence of its schedule (or, for `missed` and `skipped`, several of them in a row).
 
 ```mermaid
@@ -101,6 +103,8 @@ Three places, and the order between them is the whole point.
 2. **Launch**: `Scheduler.dispatchDue` and `Scheduler.execute` in `internal/scheduler/scheduler.go`. A command is started only from a claim that a committed transaction returned. SQLite runs with `synchronous=FULL`, so the commit is on disk before the launch. One goroutine does all the dispatching, so two dispatches never race.
 3. **Recovery**: `Scheduler.RecoverInterruptedRuns`, called from `cmd/scheduler/main.go` before the tick loop and the HTTP server start. Any row still `running` belonged to the previous process, so it becomes `interrupted`. Nothing is put back in a queue. `next_due_at` was already moved in step 1, so the tick loop cannot pick the occurrence up again.
 
+### Flow
+
 The flow of one due occurrence, from the tick to its final status:
 
 ```mermaid
@@ -147,6 +151,8 @@ flowchart TD
 ```
 
 Not drawn: when several occurrences of a schedule are due at once, the ones before the latest are saved in the same transaction as one `missed` row.
+
+### After a crash
 
 What the history shows after a crash, by the moment of the crash:
 
