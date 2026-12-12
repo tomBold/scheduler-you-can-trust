@@ -78,14 +78,14 @@ One public GitHub repository with:
 
 ## 5. How we review it
 
-| What | What we look at |
-|---|---|
+| What                        | What we look at                                                                                 |
+| --------------------------- | ----------------------------------------------------------------------------------------------- |
 | Does it hold when it breaks | Your stated guarantee is actually true. The kill test proves it, and the code matches the claim |
-| Judgment | The decisions you made and why — in the code and in DESIGN.md |
-| Tests | Whether they go at the hard parts, not the easy ones |
-| Honesty | README and DESIGN.md describe what the code really does |
-| Working with AI | What the log shows: where you pushed back on the model instead of taking the first answer |
-| Code | Something we could pick up and change next week |
+| Judgment                    | The decisions you made and why — in the code and in DESIGN.md                                   |
+| Tests                       | Whether they go at the hard parts, not the easy ones                                            |
+| Honesty                     | README and DESIGN.md describe what the code really does                                         |
+| Working with AI             | What the log shows: where you pushed back on the model instead of taking the first answer       |
+| Code                        | Something we could pick up and change next week                                                 |
 
 The first two carry the most weight.
 
