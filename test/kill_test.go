@@ -138,18 +138,24 @@ func TestRunCutOffByKillingTheServiceIsInterruptedAndNeverStartedAgain(t *testin
 	assert.Greater(t, runs[len(runs)-1].ID, cutOff.ID, "the schedule kept running later occurrences after the restart")
 }
 
+func historyAfterTheServiceDiesAtTheFailpointInItsFirstRunAndIsRestarted(t *testing.T, failpoint string, commands marker) []store.Run {
+	t.Helper()
+	databasePath := newDatabasePath(t)
+	diesAtFailpoint := startService(t, databasePath, "SCHEDULER_FAILPOINT="+failpoint)
+	schedule := diesAtFailpoint.createSchedule(t, commands.everySecondSchedule(0))
+	require.Equal(t, scheduler.FailpointExitCode, diesAtFailpoint.waitForExit(t, 15*time.Second))
+
+	afterRestart := startService(t, databasePath)
+	waitForRuns(t, afterRestart, schedule.ID, store.StatusSucceeded, 1)
+	return afterRestart.pauseAndWaitUntilNothingIsRunning(t, schedule.ID)
+}
+
 func TestRunClaimedButNotYetLaunchedWhenTheServiceDiesIsInterruptedAndNeverStarted(t *testing.T) {
 	requireShell(t)
 	t.Parallel()
-	databasePath := newDatabasePath(t)
 	commands := newMarker(t)
-	diesAfterClaim := startService(t, databasePath, "SCHEDULER_FAILPOINT=crash-after-claim")
-	schedule := diesAfterClaim.createSchedule(t, commands.everySecondSchedule(0))
 
-	require.Equal(t, scheduler.CrashAfterClaimExitCode, diesAfterClaim.waitForExit(t, 15*time.Second))
-	afterRestart := startService(t, databasePath)
-	waitForRuns(t, afterRestart, schedule.ID, store.StatusSucceeded, 1)
-	runs := afterRestart.pauseAndWaitUntilNothingIsRunning(t, schedule.ID)
+	runs := historyAfterTheServiceDiesAtTheFailpointInItsFirstRunAndIsRestarted(t, scheduler.FailpointCrashAfterClaim, commands)
 
 	claimedOnly := runs[0]
 	assert.Equal(t, store.StatusInterrupted, claimedOnly.Status)

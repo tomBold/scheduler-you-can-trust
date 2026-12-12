@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -25,8 +26,6 @@ const (
 	defaultDrainTimeout = 30 * time.Second
 	defaultRetention    = 30 * 24 * time.Hour
 	httpShutdownTimeout = 10 * time.Second
-
-	failpointCrashAfterClaim = "crash-after-claim"
 )
 
 func main() {
@@ -66,8 +65,8 @@ func schedulerConfigFromEnv() (scheduler.Config, error) {
 
 	var failpointErr error
 	failpoint := os.Getenv("SCHEDULER_FAILPOINT")
-	if failpoint != "" && failpoint != failpointCrashAfterClaim {
-		failpointErr = fmt.Errorf("SCHEDULER_FAILPOINT must be empty or %q, got %q", failpointCrashAfterClaim, failpoint)
+	if failpoint != "" && !slices.Contains(scheduler.Failpoints, failpoint) {
+		failpointErr = fmt.Errorf("SCHEDULER_FAILPOINT must be empty or one of %q, got %q", scheduler.Failpoints, failpoint)
 	}
 
 	return scheduler.Config{
@@ -75,7 +74,7 @@ func schedulerConfigFromEnv() (scheduler.Config, error) {
 		MaxRuntime:       maxRuntime,
 		DrainTimeout:     drainTimeout,
 		HistoryRetention: retention,
-		CrashAfterClaim:  failpoint == failpointCrashAfterClaim,
+		Failpoint:        failpoint,
 	}, errors.Join(graceErr, maxRuntimeErr, drainErr, retentionErr, failpointErr)
 }
 

@@ -20,15 +20,18 @@ const (
 
 	RunIDEnv = "SCHEDULER_RUN_ID"
 
-	CrashAfterClaimExitCode = 70
+	FailpointCrashAfterClaim = "crash-after-claim"
+	FailpointExitCode        = 70
 )
+
+var Failpoints = []string{FailpointCrashAfterClaim}
 
 type Config struct {
 	Grace            time.Duration
 	MaxRuntime       time.Duration
 	DrainTimeout     time.Duration
 	HistoryRetention time.Duration
-	CrashAfterClaim  bool
+	Failpoint        string
 }
 
 type Scheduler struct {
@@ -118,13 +121,18 @@ func (s *Scheduler) dispatchDue(ctx, commandsMayRun context.Context) {
 		if claim == nil {
 			continue
 		}
-		if s.config.CrashAfterClaim {
-			s.logger.Error("failpoint crash-after-claim: exiting after the claim commit, before the launch", "run_id", claim.RunID)
-			os.Exit(CrashAfterClaimExitCode)
-		}
+		s.crashIfFailpointIs(FailpointCrashAfterClaim, claim.RunID)
 		s.inFlight.Add(1)
 		go s.execute(commandsMayRun, *claim)
 	}
+}
+
+func (s *Scheduler) crashIfFailpointIs(failpoint string, runID int64) {
+	if s.config.Failpoint != failpoint {
+		return
+	}
+	s.logger.Error("failpoint reached: the service exits here on purpose", "failpoint", failpoint, "run_id", runID)
+	os.Exit(FailpointExitCode)
 }
 
 func (s *Scheduler) warnAboutOccurrencesNotStarted(scheduleID string, plan store.DispatchPlan) {
