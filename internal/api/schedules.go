@@ -27,6 +27,10 @@ func (h *handler) createSchedule(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrictJSON(w, r, &def) {
 		return
 	}
+	if def.ID != "" {
+		writeError(w, http.StatusBadRequest, "id is chosen by the service on create; use POST /schedules/import to create a schedule with an id of your own")
+		return
+	}
 	def = withDefaultTimezone(def)
 	def.ID = newScheduleID()
 	if err := scheduler.Validate(def); err != nil {

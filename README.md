@@ -157,7 +157,7 @@ JSON in, JSON out. Times are UTC in RFC 3339 format. An error is `{"error": "...
 | `workdir`  | no           | Working directory for the command                                                             |
 | `paused`   | no           | `true` creates the schedule paused                                                            |
 
-The response adds `id`, `next_due_at` and `created_at`. The command also gets `SCHEDULER_RUN_ID` and the service's own environment. Its output is not kept.
+The response adds `id`, `next_due_at` and `created_at`. The service chooses the `id`: a create request that carries one is rejected, and import is the way to create a schedule with an id of your own. The command also gets `SCHEDULER_RUN_ID` and the service's own environment. Its output is not kept.
 
 ### Run history
 

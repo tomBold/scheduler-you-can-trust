@@ -102,6 +102,7 @@ func TestCreateScheduleRejectsInvalidInput(t *testing.T) {
 	invalidBodies := map[string]string{
 		"not JSON":          `{`,
 		"unknown field":     `{"interval": "5m", "command": "true", "crom": "* * * * *"}`,
+		"own id":            `{"id": "nightly", "interval": "5m", "command": "true"}`,
 		"no command":        `{"interval": "5m"}`,
 		"cron and interval": `{"cron": "* * * * *", "interval": "5m", "command": "true"}`,
 		"malformed cron":    `{"cron": "every day", "command": "true"}`,
