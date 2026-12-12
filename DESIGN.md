@@ -26,6 +26,53 @@ Three places, and the order between them is the whole point.
 2. **Launch**: `Scheduler.dispatchDue` and `Scheduler.execute` in `internal/scheduler/scheduler.go`. A command is started only from a claim that a committed transaction returned. SQLite runs with `synchronous=FULL`, so the commit is on disk before the launch. One goroutine does all the dispatching, so two dispatches never race.
 3. **Recovery**: `Scheduler.RecoverInterruptedRuns`, called from `cmd/scheduler/main.go` before the tick loop and the HTTP server start. Any row still `running` belonged to the previous process, so it becomes `interrupted`. Nothing is put back in a queue. `next_due_at` was already moved in step 1, so the tick loop cannot pick the occurrence up again.
 
+The flow of one due occurrence, from the tick to its final status:
+
+```mermaid
+flowchart TD
+    boot["Service starts:<br/>every run still running becomes interrupted"]
+    tick["Tick, once a second:<br/>find schedules that are due,<br/>not paused and not deleted"]
+    boot --> tick
+    tick --> late
+
+    subgraph claimTx ["1. Claim: one transaction per due schedule"]
+        late{"Latest due occurrence<br/>later than the grace period?"}
+        overlap{"Previous run of this schedule<br/>still running?"}
+        missed["Insert run: missed"]
+        skipped["Insert run: skipped"]
+        claim["Insert run: running<br/>This row is the claim"]
+        commit["Move next_due_at forward<br/>Commit, synced to disk"]
+        late -- yes --> missed
+        late -- no --> overlap
+        overlap -- yes --> skipped
+        overlap -- no --> claim
+        missed --> commit
+        skipped --> commit
+        claim --> commit
+    end
+
+    commit --> inserted{"Did this transaction<br/>insert a running row?"}
+    inserted -- no --> nothing["No command is started"]
+    inserted -- yes --> launch
+
+    subgraph afterClaim ["2. Launch: only after the claim is on disk"]
+        launch["Start the command with sh -c"]
+        started{"Did it start?"}
+        saveStart["Save started_at"]
+        wait["Wait for the command to end"]
+        launch --> started
+        started -- yes --> saveStart
+        saveStart --> wait
+    end
+
+    started -- no --> failedStart["failed: could not start"]
+    wait -- "exit code 0" --> succeeded["succeeded"]
+    wait -- "non-zero exit, or killed at<br/>max runtime or shutdown" --> failed["failed"]
+    afterClaim -. "service dies anywhere in here" .-> interrupted["3. Recovery at the next start:<br/>interrupted, never started again"]
+```
+
+Not drawn: when several occurrences of a schedule are due at once, the ones before the latest are saved in the same transaction as one `missed` row.
+
 What the history shows after a crash, by the moment of the crash:
 
 - **Before the claim commits**: nothing was written. After the restart the occurrence is started if it is still inside the grace period, otherwise it is `missed`.
