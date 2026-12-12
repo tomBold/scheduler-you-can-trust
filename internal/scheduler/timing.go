@@ -73,6 +73,9 @@ func parseCronInItsTimezone(def store.Definition) (cron.Schedule, error) {
 	if strings.HasPrefix(def.Cron, "TZ=") || strings.HasPrefix(def.Cron, "CRON_TZ=") {
 		return nil, errors.New("cron must not carry its own timezone; use the timezone field")
 	}
+	if strings.HasPrefix(strings.TrimSpace(def.Cron), "@") {
+		return nil, errors.New("cron must be a five-field expression; shortcuts such as @hourly or @every are not accepted, use interval for a fixed delay")
+	}
 	schedule, err := cron.ParseStandard("CRON_TZ=" + def.Timezone + " " + def.Cron)
 	if err != nil {
 		return nil, fmt.Errorf("invalid cron %q: %w", def.Cron, err)
