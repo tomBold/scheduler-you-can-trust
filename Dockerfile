@@ -12,6 +12,7 @@ CMD ["go", "test", "-count=1", "./..."]
 
 # Jobs are shell commands: the runtime image must keep /bin/sh (no scratch or distroless).
 FROM alpine:3.22 AS runtime
+RUN apk add --no-cache bash curl
 COPY --from=build /out/scheduler /usr/local/bin/scheduler
 ENV SCHEDULER_ADDR=:8080
 ENV SCHEDULER_DB=/data/scheduler.db

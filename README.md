@@ -148,7 +148,7 @@ JSON in, JSON out. Times are UTC in RFC 3339 format. An error is `{"error": "...
 
 | Field      | Required     | Meaning                                                                                       |
 | ---------- | ------------ | --------------------------------------------------------------------------------------------- |
-| `command`  | yes          | Run with `sh -c`                                                                              |
+| `command`  | yes          | Run with `sh -c`. The image has the BusyBox tools, `bash` and `curl`, nothing else            |
 | `cron`     | one of these | Five-field cron expression, evaluated in `timezone`; no `@hourly` or `@every` shortcuts       |
 | `interval` | one of these | A duration such as `30s`, `5m` or `1h`; at least `1s`. First run is one interval after create |
 | `timezone` | no           | IANA name; default `UTC`                                                                      |
