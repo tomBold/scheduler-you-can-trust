@@ -66,7 +66,7 @@ The tests that matter most are in `test/`. They build the real binary, run it as
 | ---------------------------- | ------------------------------------------------------------------------------------- |
 | `test/kill_test.go`          | The kill test: SIGKILL the service mid-run, restart, check nothing is started twice   |
 | `test/kill_test.go`          | Crash between the claim and the launch: the command must never start                  |
-| `test/scheduling_test.go`    | Results, failure, timeout, pause, overlap, runs missed during downtime                |
+| `test/scheduling_test.go`    | Results, failure, timeout, pause, overlap, missed during downtime, history trimmed    |
 | `test/shutdown_unix_test.go` | SIGTERM lets a running command finish; after the drain timeout it is killed and saved |
 
 Assertions use [testify](https://github.com/stretchr/testify).
