@@ -28,6 +28,8 @@ func NewHandler(st *store.Store, logger *slog.Logger) http.Handler {
 	mux.HandleFunc("POST /schedules/{id}/pause", h.pauseSchedule)
 	mux.HandleFunc("POST /schedules/{id}/resume", h.resumeSchedule)
 	mux.HandleFunc("GET /schedules/{id}/runs", h.listRuns)
+	mux.HandleFunc("GET /export", h.exportSchedules)
+	mux.HandleFunc("POST /import", h.importSchedules)
 	return mux
 }
 
