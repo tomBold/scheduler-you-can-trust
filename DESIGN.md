@@ -214,6 +214,7 @@ Things the brief did not say.
 
 - **Who calls the API.** Trusted callers only. There is no authentication, and the API runs shell commands by design. Compose publishes the port on `127.0.0.1` only.
 - **One process per database file.** The brief says one instance. Nothing enforces it; a second process on the same file would mark the first one's runs `interrupted` while they are running.
+- **A schedule without a timezone means UTC.** The brief lists a timezone as part of a schedule and does not say what happens without one. The service fills in `UTC`, never the machine's zone, and saves it on the schedule, so an export shows it. The zone is only used to read the cron expression; every time the service stores or returns is in UTC.
 - **What survives.** The database survives the loss of the process or the container while the volume is intact. It does not survive the loss of the disk.
 - **Clock.** The system clock is roughly right and does not jump. A backwards jump delays runs. It cannot cause a second start: dispatch only ever moves `next_due_at` forward, and the unique constraint covers a resume or import after the jump for as long as the run's row is kept.
 - **Thirty days of run history is enough** to find out why a run did not happen. `SCHEDULER_HISTORY_RETENTION` changes it.
