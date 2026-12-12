@@ -21,8 +21,8 @@ Without Docker (Go 1.26+):
 go run ./cmd/scheduler
 ```
 
-| Variable | Default | Meaning |
-|---|---|---|
+| Variable         | Default | Meaning                            |
+| ---------------- | ------- | ---------------------------------- |
 | `SCHEDULER_ADDR` | `:8080` | Address the HTTP server listens on |
 
 ## How to run the tests
@@ -55,36 +55,36 @@ This runs [golangci-lint](https://golangci-lint.run) with the settings in `.gola
 
 `.github/workflows/ci.yml` runs on every push and pull request. Each job is one of the commands above, so a local run and a CI run cannot differ:
 
-| Job | Command | Fails when |
-|---|---|---|
-| `lint` | `docker compose run --rm lint` | The linter or the formatting check reports an issue |
-| `test` | `docker compose run --rm --build test` | Any test fails |
+| Job          | Command                                                       | Fails when                                             |
+| ------------ | ------------------------------------------------------------- | ------------------------------------------------------ |
+| `lint`       | `docker compose run --rm lint`                                | The linter or the formatting check reports an issue    |
+| `test`       | `docker compose run --rm --build test`                        | Any test fails                                         |
 | `compose-up` | `docker compose up --build --wait`, then `curl` on `/healthz` | The service does not start, or does not become healthy |
 
 There is no deployment step: the brief says not to build hosting.
 
 ## API
 
-| Method and path | Status | Description |
-|---|---|---|
-| `GET /healthz` | Implemented | Returns `200` and `{"status":"ok"}` |
+| Method and path | Status      | Description                         |
+| --------------- | ----------- | ----------------------------------- |
+| `GET /healthz`  | Implemented | Returns `200` and `{"status":"ok"}` |
 
 Everything else the brief asks for (schedules, run history, export and import) is not implemented yet.
 
 ## Layout
 
-| Path | Contents |
-|---|---|
-| `cmd/scheduler/` | Entry point: HTTP server and graceful shutdown |
-| `internal/api/` | HTTP handlers |
-| `internal/store/` | Persistence (empty) |
-| `internal/scheduler/` | Due-time loop and restart recovery (empty) |
-| `internal/executor/` | Running a job's command (empty) |
-| `test/` | Tests against the real binary; the kill test will go here |
-| `docs/TASK.md` | The brief |
-| `DESIGN.md` | Guarantee, decisions, dropped designs, assumptions |
-| `llm-log/` | Prompt log |
-| `.cursor/rules/` | Rules the AI assistant follows in this repo |
+| Path                  | Contents                                                  |
+| --------------------- | --------------------------------------------------------- |
+| `cmd/scheduler/`      | Entry point: HTTP server and graceful shutdown            |
+| `internal/api/`       | HTTP handlers                                             |
+| `internal/store/`     | Persistence (empty)                                       |
+| `internal/scheduler/` | Due-time loop and restart recovery (empty)                |
+| `internal/executor/`  | Running a job's command (empty)                           |
+| `test/`               | Tests against the real binary; the kill test will go here |
+| `docs/TASK.md`        | The brief                                                 |
+| `DESIGN.md`           | Guarantee, decisions, dropped designs, assumptions        |
+| `llm-log/`            | Prompt log                                                |
+| `.cursor/rules/`      | Rules the AI assistant follows in this repo               |
 
 ## What I did not finish
 
