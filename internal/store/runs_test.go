@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -173,6 +174,51 @@ func TestInterruptedRunWithoutARecordedLaunchSaysItMayNeverHaveStarted(t *testin
 	require.Len(t, interrupted, 1)
 	assert.Nil(t, interrupted[0].StartedAt)
 	assert.Equal(t, reasonInterruptedBeforeLaunchWasRecorded, interrupted[0].Reason)
+}
+
+func failWithOutput(t *testing.T, st *Store, runID int64, finishedAt time.Time, output string, truncated bool) {
+	t.Helper()
+	exitCode := int64(1)
+	duration := time.Second
+	require.NoError(t, st.FinishRun(context.Background(), runID, Outcome{
+		Status: StatusFailed, ExitCode: &exitCode, FinishedAt: finishedAt, Duration: &duration,
+		Output: output, OutputTruncated: truncated,
+	}))
+}
+
+func TestFinishedRunKeepsTheOutputOfItsCommand(t *testing.T) {
+	ctx := context.Background()
+	st, dueAt := storeWithDueSchedule(t)
+	claim, err := st.Dispatch(ctx, "s1", dueAt, claimTheDueOccurrence)
+	require.NoError(t, err)
+	assert.Empty(t, runsOf(t, st)[0].Output, "a run has no output before it finishes")
+
+	failWithOutput(t, st, claim.RunID, dueAt.Add(time.Second), "disk full\n", true)
+
+	finished := runsOf(t, st)[0]
+	assert.Equal(t, "disk full\n", finished.Output)
+	assert.True(t, finished.OutputTruncated)
+}
+
+func TestDatabaseFromBeforeOutputWasKeptGetsTheOutputColumnsWhenItIsOpened(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "scheduler.db")
+	old, err := Open(path)
+	require.NoError(t, err)
+	schedule := everyMinuteSchedule("s1")
+	require.NoError(t, old.CreateSchedule(ctx, schedule))
+	fromBefore, err := old.Dispatch(ctx, "s1", schedule.NextDueAt, claimTheDueOccurrence)
+	require.NoError(t, err)
+	for _, column := range runColumnsAddedAfterTheFirstSchema {
+		_, err := old.db.Exec(`ALTER TABLE runs DROP COLUMN ` + column.name)
+		require.NoError(t, err)
+	}
+	require.NoError(t, old.Close())
+
+	upgraded := openTestStore(t, path)
+
+	failWithOutput(t, upgraded, fromBefore.RunID, schedule.NextDueAt.Add(time.Second), "disk full\n", false)
+	assert.Equal(t, "disk full\n", runsOf(t, upgraded)[0].Output)
 }
 
 func claimTheDueOccurrenceUnlessThePreviousRunIsStillRunning(schedule Schedule, previousRunStillRunning bool) (DispatchPlan, error) {

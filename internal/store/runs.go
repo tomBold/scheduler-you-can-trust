@@ -32,6 +32,8 @@ type Run struct {
 	FinishedAt      *time.Time `json:"finished_at"`
 	DurationMS      *int64     `json:"duration_ms"`
 	ExitCode        *int64     `json:"exit_code"`
+	Output          string     `json:"output"`
+	OutputTruncated bool       `json:"output_truncated"`
 }
 
 type PlannedRun struct {
@@ -60,9 +62,12 @@ type Outcome struct {
 	ExitCode   *int64
 	FinishedAt time.Time
 	Duration   *time.Duration
+
+	Output          string
+	OutputTruncated bool
 }
 
-const runColumns = "id, schedule_id, due_at, last_due_at, occurrence_count, status, reason, command, claimed_at, started_at, finished_at, duration_ms, exit_code"
+const runColumns = "id, schedule_id, due_at, last_due_at, occurrence_count, status, reason, command, claimed_at, started_at, finished_at, duration_ms, exit_code, output, output_truncated"
 
 func scanRun(row rowScanner) (Run, error) {
 	var (
@@ -74,6 +79,7 @@ func scanRun(row rowScanner) (Run, error) {
 	err := row.Scan(
 		&run.ID, &run.ScheduleID, &dueAt, &lastDueAt, &run.OccurrenceCount, &run.Status, &run.Reason,
 		&run.Command, &claimedAt, &startedAt, &finishedAt, &durationMS, &exitCode,
+		&run.Output, &run.OutputTruncated,
 	)
 	if err != nil {
 		return Run{}, err
@@ -258,9 +264,11 @@ func (s *Store) FinishRun(ctx context.Context, runID int64, outcome Outcome) err
 		exitCode = sql.NullInt64{Int64: *outcome.ExitCode, Valid: true}
 	}
 	return requireOneRowAffected(s.db.ExecContext(ctx,
-		`UPDATE runs SET status = ?, reason = ?, exit_code = ?, finished_at = ?, duration_ms = ?
+		`UPDATE runs SET status = ?, reason = ?, exit_code = ?, finished_at = ?, duration_ms = ?,
+		        output = ?, output_truncated = ?
 		 WHERE id = ? AND status = ?`,
 		outcome.Status, outcome.Reason, exitCode, toMillis(outcome.FinishedAt), durationMS,
+		outcome.Output, outcome.OutputTruncated,
 		runID, StatusRunning))
 }
 

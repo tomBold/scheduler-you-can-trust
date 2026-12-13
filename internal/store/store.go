@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS runs (
 	finished_at      INTEGER,
 	duration_ms      INTEGER,
 	exit_code        INTEGER,
+	output           TEXT NOT NULL DEFAULT '',
+	output_truncated INTEGER NOT NULL DEFAULT 0,
 	UNIQUE (schedule_id, due_at)
 );
 
@@ -51,6 +53,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_running_run_per_schedule
 CREATE INDEX IF NOT EXISTS runs_newest_first
 	ON runs (schedule_id, id DESC);
 `
+
+var runColumnsAddedAfterTheFirstSchema = []struct{ name, definition string }{
+	{"output", "TEXT NOT NULL DEFAULT ''"},
+	{"output_truncated", "INTEGER NOT NULL DEFAULT 0"},
+}
 
 const durableSingleWriterPragmas = "_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
 
@@ -68,7 +75,27 @@ func Open(path string) (*Store, error) {
 	if _, err := db.Exec(schema); err != nil {
 		return nil, errors.Join(fmt.Errorf("apply schema to %s: %w", path, err), db.Close())
 	}
+	if err := addRunColumnsMissingFromAnOlderDatabase(db); err != nil {
+		return nil, errors.Join(fmt.Errorf("upgrade schema of %s: %w", path, err), db.Close())
+	}
 	return &Store{db: db}, nil
+}
+
+func addRunColumnsMissingFromAnOlderDatabase(db *sql.DB) error {
+	for _, column := range runColumnsAddedAfterTheFirstSchema {
+		var exists bool
+		err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM pragma_table_info('runs') WHERE name = ?)`, column.name).Scan(&exists)
+		if err != nil {
+			return err
+		}
+		if exists {
+			continue
+		}
+		if _, err := db.Exec(`ALTER TABLE runs ADD COLUMN ` + column.name + ` ` + column.definition); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) Close() error {
