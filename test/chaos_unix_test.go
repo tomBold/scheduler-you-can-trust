@@ -30,7 +30,7 @@ const (
 	longestDowntime      = 3 * time.Second
 )
 
-var chaosServiceEnv = []string{"SCHEDULER_GRACE=2s", "SCHEDULER_DRAIN_TIMEOUT=500ms"}
+var chaosServiceEnv = []string{"SCHEDULER_DRAIN_TIMEOUT=500ms"}
 
 type chaosJob struct {
 	commands marker

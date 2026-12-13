@@ -22,7 +22,7 @@ func schedulerWithCapturedLog(t *testing.T) (*Scheduler, *store.Store, *bytes.Bu
 	t.Cleanup(func() { _ = st.Close() })
 
 	log := &bytes.Buffer{}
-	return New(st, slog.New(slog.NewJSONHandler(log, nil)), Config{Grace: oneMinuteGrace}), st, log
+	return New(st, slog.New(slog.NewJSONHandler(log, nil)), Config{MaxRuntime: time.Minute}), st, log
 }
 
 func createScheduleDueAt(t *testing.T, st *store.Store, id, interval string, dueAt time.Time) {
@@ -82,16 +82,19 @@ func TestDueCronScheduleIsClaimedAndIsDueNextAtItsWallClockTimeInItsTimezone(t *
 func TestOccurrenceMissedWhileTheServiceWasDownIsLoggedAsAWarning(t *testing.T) {
 	ctx := context.Background()
 	sched, st, log := schedulerWithCapturedLog(t)
-	createScheduleDueAt(t, st, "nightly", "24h", Now().Add(-time.Hour))
+	createScheduleDueAt(t, st, "nightly", "1m", Now().Add(-3*time.Minute))
 
 	sched.dispatchDue(ctx, ctx)
+	sched.inFlight.Wait()
 
-	line := theOnlyLoggedLine(t, log)
+	firstLine, _, _ := bytes.Cut(log.Bytes(), []byte("\n"))
+	var line map[string]any
+	require.NoError(t, json.Unmarshal(firstLine, &line))
 	assert.Equal(t, "WARN", line["level"])
 	assert.Equal(t, "nightly", line["schedule_id"])
 	assert.Equal(t, store.StatusMissed, line["status"])
-	assert.EqualValues(t, 1, line["occurrences"])
-	assert.Equal(t, reasonPastGrace(oneMinuteGrace), line["reason"])
+	assert.EqualValues(t, 3, line["occurrences"])
+	assert.Equal(t, reasonLaterOccurrenceWasDue, line["reason"])
 }
 
 func TestOccurrenceSkippedWhileThePreviousRunIsStillRunningIsLoggedAsAWarning(t *testing.T) {

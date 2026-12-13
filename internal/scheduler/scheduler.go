@@ -20,7 +20,6 @@ const (
 )
 
 type Config struct {
-	Grace        time.Duration
 	MaxRuntime   time.Duration
 	DrainTimeout time.Duration
 }
@@ -83,7 +82,7 @@ func (s *Scheduler) dispatchDue(ctx, commandsMayRun context.Context) {
 		var plan store.DispatchPlan
 		planAtThisTick := func(schedule store.Schedule, previousRunStillRunning bool) (store.DispatchPlan, error) {
 			var err error
-			plan, err = PlanDispatch(schedule, previousRunStillRunning, now, s.config.Grace)
+			plan, err = PlanDispatch(schedule, previousRunStillRunning, now)
 			return plan, err
 		}
 		claim, err := s.store.Dispatch(uncancellable, scheduleID, now, planAtThisTick)

@@ -10,7 +10,7 @@ What this costs:
 
 - An occurrence may not run at all. If the service dies after the claim and before the launch, the command never starts and is not retried.
 - A command may be cut off part-way, with its side effects half done.
-- An occurrence that could not be started within the grace period is not started late.
+- When several occurrences come due during downtime, only the latest is started; the earlier ones are recorded as `missed`.
 
 None of these is silent. Each leaves a row in the run history (`interrupted` or `missed`) with a reason, and a warning in the service log: for an interrupted run at the next start, for missed occurrences when they are recorded. Running it again is a decision for a person.
 
@@ -117,20 +117,15 @@ flowchart TD
     boot["Service starts:<br/>every run still running becomes interrupted"]
     tick["Tick, once a second:<br/>find schedules that are due,<br/>not paused and not deleted"]
     boot --> tick
-    tick --> late
+    tick --> overlap
 
     subgraph claimTx ["1. Claim: one transaction per due schedule"]
-        late{"Latest due occurrence<br/>later than the grace period?"}
         overlap{"Previous run of this schedule<br/>still running?"}
-        missed["Insert run: missed"]
         skipped["Insert run: skipped, or add to the skipped row before it"]
         claim["Insert run: running<br/>This row is the claim"]
         commit["Move next_due_at forward<br/>Commit, synced to disk"]
-        late -- yes --> missed
-        late -- no --> overlap
         overlap -- yes --> skipped
         overlap -- no --> claim
-        missed --> commit
         skipped --> commit
         claim --> commit
     end
@@ -164,7 +159,7 @@ A run row is written once as `running`, `missed` or `skipped`. Only `running` ev
 ```mermaid
 stateDiagram-v2
     [*] --> running: claim saved before the launch
-    [*] --> missed: found too late, or a later occurrence was already due
+    [*] --> missed: a later occurrence was already due
     [*] --> skipped: previous run of the schedule still running
 
     running --> succeeded: exit code 0
@@ -203,7 +198,7 @@ Going back to active (by resume, or by an import that un-pauses or restores) set
 
 What the history shows after a crash, by the moment of the crash:
 
-- **Before the claim commits**: nothing was written. After the restart the occurrence is started if it is still inside the grace period, otherwise it is `missed`.
+- **Before the claim commits**: nothing was written. After the restart the occurrence is started unless a later occurrence is already due, in which case it is `missed`.
 - **After the claim, before the launch**: `interrupted`, `started_at` null. The command never ran.
 - **After the launch, before `started_at` is saved**: `interrupted`, `started_at` null, although the command did start. This is why the reason for a null `started_at` says the command "may never have started".
 - **While the command runs**: `interrupted`, `started_at` set.
@@ -215,7 +210,7 @@ In none of these is a command started twice.
 
 - **Kill test** (`test/kill_test.go`): starts the real binary, waits until a command has written `start <run id>` to a file, sends SIGKILL to the service, restarts it on the same database, and waits until a later occurrence has succeeded. Then it checks: the killed run is `interrupted` with its `started_at`; its run id has exactly one `start` line; no run id has more than one; every `start` belongs to a run with a saved claim; no due time has two rows. It was checked against a planted bug: with a change that re-runs interrupted runs at start-up, it fails. That change is not in the repository.
 - Store and planner unit tests cover the single pieces: the same occurrence is never claimed twice, a failed dispatch does not move the schedule, recovery is terminal.
-- **Chaos test** (`test/chaos_unix_test.go`): three schedules due every second, with commands that sleep and fail at random, while the service is killed or stopped at random moments and left down for up to 3 seconds. Afterwards it checks that no run was started twice, that every due time from the first to the last has exactly one row, that every saved exit code is the one the command exited with, and that nothing is left `running`. The grace period is 2 seconds in this test, so both kinds of `missed` happen.
+- **Chaos test** (`test/chaos_unix_test.go`): three schedules due every second, with commands that sleep and fail at random, while the service is killed or stopped at random moments and left down for up to 3 seconds. Afterwards it checks that no run was started twice, that every due time from the first to the last has exactly one row, that every saved exit code is the one the command exited with, and that nothing is left `running`.
 - The chaos test has not found a bug so far. Besides the 5 restarts of every test run, it was run by hand three times with 40 restarts each: about 1,000 rows, with every final status among them, and no check failed. It was also checked against a planted bug: with the `missed` row for superseded occurrences left out, it fails on the first gap. That change is not in the repository.
 
 Not proven: that no interleaving at all can break it. That rests on the unique constraint, the single dispatch goroutine and the ordering above, which is why they are spelled out here. Power loss is not tested. Killing the whole container was tried by hand only.
@@ -224,7 +219,6 @@ Not proven: that no interleaving at all can break it. That rests on the unique c
 
 - **Storage: SQLite in one file**, through `modernc.org/sqlite` (pure Go, no C compiler in the build). WAL mode, `synchronous=FULL`, one connection. The brief says one instance, and one file on a volume is the least that survives a restart. All times are stored in UTC as milliseconds.
 - **Finding due jobs: poll once a second.** A run starts up to about a second after its due time; the row shows both `due_at` and `claimed_at`. Each poll is one query over the schedules table. Sleeping until the next due time is the next step if a second is too coarse.
-- **Grace period (60s by default).** An occurrence found later than this is `missed`, not started. A job meant for 02:00 should not fire at 09:00 because the service was down overnight.
 - **Several occurrences due at once** (after downtime): only the latest one can be started. The earlier ones become one `missed` row that holds the first due time, the last due time and the count. Nothing disappears, and a long outage cannot fill the table. One row covers at most 10,000 occurrences; a longer backlog becomes several rows, one per tick, and no command is started until the backlog is worked off.
 - **Overlap: skip.** If the previous run of a schedule is still `running`, the new occurrence is saved as `skipped`. The check is in the claim transaction, and a partial unique index allows only one `running` row per schedule. Occurrences skipped one after another share one row that holds the first due time, the last due time and the count, so a long command cannot fill the table. Each skipped occurrence still logs its own warning. A pause does not start a new row: if a schedule is paused and resumed while its command is still running, the skipped row continues, and its range then also spans the pause. The count is still the number of occurrences that were skipped.
 - **Timezone.** A cron expression is evaluated in the schedule's own timezone, never the machine's. The zone is put into the parsed expression (`CRON_TZ=`), because without it the cron library silently uses the zone of the clock value it is given. An expression that carries its own `TZ=` prefix is rejected. Timezone data is compiled into the binary.
@@ -261,7 +255,6 @@ Things the brief did not say.
 - **The service runs on Linux**, in the container. Killing a command together with the processes it started needs Unix process groups (`internal/executor/procgroup_unix.go`). The code also compiles on Windows, so that it can be built and unit-tested there, but that build is not meant to run jobs: on a timeout or shutdown it kills only the shell (`internal/executor/procgroup_other.go`).
 - **What survives.** The database survives the loss of the process or the container while the volume is intact. It does not survive the loss of the disk.
 - **Clock.** The system clock is roughly right and does not jump. A backwards jump delays runs. It cannot cause a second start: dispatch only ever moves `next_due_at` forward, and the unique constraint covers a resume or import after the jump.
-- **Late is worse than never** past the grace period. A caller who wants the opposite can raise `SCHEDULER_GRACE`.
 - **Skipping is the right answer to overlap.** Running two copies of the same job side by side is the less safe default.
 
 ## Known limits

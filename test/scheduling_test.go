@@ -141,14 +141,13 @@ func TestOccurrencesDueWhileTheServiceWasDownAreSavedAsOneMissedRange(t *testing
 	requireShell(t)
 	t.Parallel()
 	databasePath := newDatabasePath(t)
-	shortGrace := "SCHEDULER_GRACE=2s"
-	beforeDowntime := startService(t, databasePath, shortGrace)
+	beforeDowntime := startService(t, databasePath)
 	schedule := beforeDowntime.createSchedule(t, everySecond("exit 0"))
 	waitForRuns(t, beforeDowntime, schedule.ID, store.StatusSucceeded, 1)
 
 	beforeDowntime.kill()
 	time.Sleep(4 * time.Second)
-	afterDowntime := startService(t, databasePath, shortGrace)
+	afterDowntime := startService(t, databasePath)
 
 	missed := waitForRuns(t, afterDowntime, schedule.ID, store.StatusMissed, 1)[0]
 	runs := afterDowntime.pauseAndWaitUntilNothingIsRunning(t, schedule.ID)

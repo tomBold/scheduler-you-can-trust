@@ -20,7 +20,6 @@ import (
 const (
 	defaultAddr         = ":8080"
 	defaultDatabasePath = "scheduler.db"
-	defaultGrace        = time.Minute
 	defaultMaxRuntime   = time.Hour
 	defaultDrainTimeout = 30 * time.Second
 	httpShutdownTimeout = 10 * time.Second
@@ -56,15 +55,13 @@ func durationFromEnv(name string, fallback time.Duration) (time.Duration, error)
 }
 
 func schedulerConfigFromEnv() (scheduler.Config, error) {
-	grace, graceErr := durationFromEnv("SCHEDULER_GRACE", defaultGrace)
 	maxRuntime, maxRuntimeErr := durationFromEnv("SCHEDULER_MAX_RUNTIME", defaultMaxRuntime)
 	drainTimeout, drainErr := durationFromEnv("SCHEDULER_DRAIN_TIMEOUT", defaultDrainTimeout)
 
 	return scheduler.Config{
-		Grace:        grace,
 		MaxRuntime:   maxRuntime,
 		DrainTimeout: drainTimeout,
-	}, errors.Join(graceErr, maxRuntimeErr, drainErr)
+	}, errors.Join(maxRuntimeErr, drainErr)
 }
 
 func run(logger *slog.Logger) error {
@@ -107,7 +104,7 @@ func run(logger *slog.Logger) error {
 	serveErr := make(chan error, 1)
 	go func() {
 		logger.Info("scheduler started", "addr", addr, "database", databasePath,
-			"grace", config.Grace.String(), "max_runtime", config.MaxRuntime.String(), "drain_timeout", config.DrainTimeout.String())
+			"max_runtime", config.MaxRuntime.String(), "drain_timeout", config.DrainTimeout.String())
 		serveErr <- srv.Serve(listener)
 	}()
 

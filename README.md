@@ -29,7 +29,7 @@ flowchart TD
     failed["failed"]
     interrupted["interrupted<br/>set at the next start,<br/>never started again"]
 
-    due -- "found too late, or a later<br/>occurrence is already due" --> missed
+    due -- "a later occurrence<br/>is already due" --> missed
     due -- "previous run of the same<br/>schedule is still running" --> skipped
     due --> claim
     claim --> launch
@@ -43,7 +43,7 @@ flowchart TD
 What it costs: an occurrence can end up not run, or cut off part-way. That is never silent. The run history shows it, with a reason, and the service log has a warning:
 
 - `interrupted`: the service stopped while the run was claimed. Whether the command finished is unknown.
-- `missed`: the occurrence was found too late to start, for example after downtime.
+- `missed`: a later occurrence of the same schedule was already due, for example after downtime.
 - `skipped`: the previous run of the same schedule was still running.
 
 Running such an occurrence again is a decision for a person. The reasoning in full, every crash window and the limits are in [DESIGN.md](DESIGN.md).
@@ -185,7 +185,7 @@ The response adds `id`, `next_due_at` and `created_at`. The service chooses the 
 | `succeeded`   | Exit code 0                                                                                                |
 | `failed`      | Non-zero exit code, could not start, killed after the max runtime, or killed at shutdown; see `reason`     |
 | `interrupted` | The service stopped while this run was claimed. The outcome is unknown and the run is never started again  |
-| `missed`      | Never started: it was more than the grace period late, or a later occurrence was already due; see `reason` |
+| `missed`      | Never started: a later occurrence of the same schedule was already due; see `reason`                       |
 | `skipped`     | Never started, because the previous run of the same schedule was still running                             |
 
 A field is `null` when it is unknown or does not apply (for example `exit_code` of an `interrupted` run). A `missed` or `skipped` row can cover several occurrences in a row: `occurrence_count` of them, from `due_at` to `last_due_at`.
@@ -227,7 +227,6 @@ Environment variables of the service:
 | ----------------------------- | -------------- | ----------------------------------------------------------------------------- |
 | `SCHEDULER_ADDR`              | `:8080`        | Address the HTTP server listens on                                            |
 | `SCHEDULER_DB`                | `scheduler.db` | Path of the SQLite file (`/data/scheduler.db` in the container)               |
-| `SCHEDULER_GRACE`             | `1m`           | How late an occurrence may still be started; later than this it is `missed`   |
 | `SCHEDULER_MAX_RUNTIME`       | `1h`           | A command running longer than this is killed and saved as `failed`            |
 | `SCHEDULER_DRAIN_TIMEOUT`     | `30s`          | On SIGTERM, how long to wait for running commands before killing them         |
 

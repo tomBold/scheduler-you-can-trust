@@ -1,7 +1,6 @@
 package scheduler
 
 import (
-	"fmt"
 	"time"
 
 	"scheduler-you-can-trust/internal/store"
@@ -14,11 +13,7 @@ const (
 	reasonLaterOccurrenceWasDue   = "a later occurrence of this schedule was already due, and only the latest due occurrence is started"
 )
 
-func reasonPastGrace(grace time.Duration) string {
-	return fmt.Sprintf("not dispatched within the grace period of %s after its due time", grace)
-}
-
-func PlanDispatch(schedule store.Schedule, previousRunStillRunning bool, now time.Time, grace time.Duration) (store.DispatchPlan, error) {
+func PlanDispatch(schedule store.Schedule, previousRunStillRunning bool, now time.Time) (store.DispatchPlan, error) {
 	firstDue := schedule.NextDueAt
 	latestDue := firstDue
 	dueBeforeLatest := firstDue
@@ -36,13 +31,8 @@ func PlanDispatch(schedule store.Schedule, previousRunStillRunning bool, now tim
 	}
 
 	plan := store.DispatchPlan{NextDueAt: nextDue}
-	latestIsTooLate := now.Sub(latestDue) > grace
 	moreAreDueAfterThisBatch := !nextDue.After(now)
 
-	if latestIsTooLate {
-		plan.Runs = append(plan.Runs, missedRange(firstDue, latestDue, dueCount, reasonPastGrace(grace)))
-		return plan, nil
-	}
 	if moreAreDueAfterThisBatch {
 		plan.Runs = append(plan.Runs, missedRange(firstDue, latestDue, dueCount, reasonLaterOccurrenceWasDue))
 		return plan, nil
