@@ -2,7 +2,7 @@
 set -eu
 
 if [ "$#" -eq 0 ]; then
-  set -- -count=1 -v ./...
+  set -- -count=1 ./...
 fi
 
 red=$(printf '\033[31m')

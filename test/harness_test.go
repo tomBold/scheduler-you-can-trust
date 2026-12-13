@@ -66,6 +66,7 @@ type service struct {
 	cmd     *exec.Cmd
 	baseURL string
 	exited  chan struct{}
+	output  bytes.Buffer
 }
 
 func newDatabasePath(t *testing.T) string {
@@ -80,16 +81,22 @@ func startService(t *testing.T, databasePath string, extraEnv ...string) *servic
 	cmd := exec.Command(buildBinaryOnce(t))
 	cmd.Env = append(os.Environ(), "SCHEDULER_ADDR="+addr, "SCHEDULER_DB="+databasePath)
 	cmd.Env = append(cmd.Env, extraEnv...)
-	cmd.Stdout = os.Stderr
-	cmd.Stderr = os.Stderr
-	require.NoError(t, cmd.Start())
 
 	svc := &service{cmd: cmd, baseURL: "http://" + addr, exited: make(chan struct{})}
+	cmd.Stdout = &svc.output
+	cmd.Stderr = &svc.output
+	require.NoError(t, cmd.Start())
+
 	go func() {
 		_ = cmd.Wait()
 		close(svc.exited)
 	}()
-	t.Cleanup(svc.kill)
+	t.Cleanup(func() {
+		svc.kill()
+		if t.Failed() && svc.output.Len() > 0 {
+			t.Logf("service log:\n%s", svc.output.String())
+		}
+	})
 
 	require.Eventually(t, svc.isHealthy, 10*time.Second, 50*time.Millisecond, "service did not become healthy")
 	return svc
