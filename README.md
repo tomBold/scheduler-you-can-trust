@@ -142,9 +142,9 @@ JSON in, JSON out. Times are UTC in RFC 3339 format. An error is `{"error": "...
   "name": "nightly report",
   "cron": "30 2 * * *",
   "timezone": "Europe/Berlin",
-  "command": "make report",
+  "command": "echo report for $REGION >> report.log",
   "env": {"REGION": "eu"},
-  "workdir": "/srv/app"
+  "workdir": "/tmp"
 }
 ```
 
@@ -174,7 +174,7 @@ The response adds `id`, `next_due_at` and `created_at`. The service chooses the 
   "occurrence_count": 1,
   "status": "succeeded",
   "reason": "",
-  "command": "make report",
+  "command": "echo report for $REGION >> report.log",
   "claimed_at": "2026-12-12T02:18:17.250Z",
   "started_at": "2026-12-12T02:18:17.252Z",
   "finished_at": "2026-12-12T02:18:19.300Z",
