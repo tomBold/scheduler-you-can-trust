@@ -213,6 +213,15 @@ Environment variables of the service:
 
 `SCHEDULER_FAILPOINT` is `crash-after-claim`, `crash-after-launch` or `crash-before-result`. The tests in `test/kill_test.go` use them.
 
+## Nice-to-haves from the brief
+
+| Nice-to-have in the brief      | Status          | Where, or why not                                                             |
+| ------------------------------ | --------------- | ----------------------------------------------------------------------------- |
+| Retries with a backoff         | Not built       | A retry is a second start of the same occurrence, which the guarantee forbids |
+| Command output through the API | Built           | The `output` field of every run in the run history                            |
+| `/healthz` and `/metrics`      | Built           | `GET /healthz` and `GET /metrics`, both in the API section                    |
+| Chaos mode                     | Built as a test | `test/chaos_unix_test.go`, in every test run. It has not found a bug so far   |
+
 ## What I did not finish
 
 Not built, on purpose (all are nice-to-haves or outside the brief):
