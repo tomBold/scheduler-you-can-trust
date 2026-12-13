@@ -274,16 +274,46 @@ What I would do next, in this order:
 
 ## Layout
 
-| Path                  | Contents                                                                    |
-| --------------------- | --------------------------------------------------------------------------- |
-| `cmd/scheduler/`      | Entry point: settings, start-up order, shutdown                             |
-| `internal/api/`       | HTTP handlers                                                               |
-| `internal/store/`     | SQLite: schema, schedules, the dispatch transaction, run history, import    |
-| `internal/scheduler/` | Next due time, what to do with a due schedule, the tick loop, boot recovery |
-| `internal/executor/`  | Running one command: process group, max runtime                             |
-| `test/`               | Tests against the real binary, including the kill test                      |
-| `llm-log/`            | Prompt log                                                                  |
-| `.cursor/rules/`      | Rules the AI assistant follows in this repo                                 |
+The service, one file per line. Each `internal/` directory also holds the unit tests of its files (`*_test.go`).
+
+| Path                                   | Contents                                                                                        |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `cmd/scheduler/main.go`                | Entry point: reads the settings, starts recovery, the scheduler and the HTTP server, shuts down |
+| `internal/api/api.go`                  | The routes, JSON responses and error responses                                                  |
+| `internal/api/schedules.go`            | Create, list, read, delete, pause and resume a schedule                                         |
+| `internal/api/runs.go`                 | Run history of a schedule, with paging                                                          |
+| `internal/api/transfer.go`             | Export and import, with the checks on an imported schedule                                      |
+| `internal/api/metrics.go`              | `/metrics` in the Prometheus text format                                                        |
+| `internal/store/store.go`              | Opens the SQLite file and holds the schema of both tables                                       |
+| `internal/store/schedules.go`          | Reads and writes the `schedules` table                                                          |
+| `internal/store/runs.go`               | The `runs` table: the claim transaction, start, result, recovery, history, trimming             |
+| `internal/store/import.go`             | The export query and the import, which creates or updates by id                                 |
+| `internal/store/metrics.go`            | The counts behind `/metrics`                                                                    |
+| `internal/scheduler/scheduler.go`      | The tick loop, launch of a claimed run, recovery at start, drain at shutdown, failpoints        |
+| `internal/scheduler/plan.go`           | Decides what happens to a due schedule: start it, or record `missed` or `skipped`               |
+| `internal/scheduler/timing.go`         | Validates a schedule and computes its next due time, using the cron library                     |
+| `internal/executor/executor.go`        | Runs one command: env, workdir, output, max runtime                                             |
+| `internal/executor/procgroup_unix.go`  | Kills a command together with the processes it started (Linux, macOS)                           |
+| `internal/executor/procgroup_other.go` | Stand-in for the file above, so the code compiles on Windows                                    |
+
+Tests against the real binary, and everything around the code:
+
+| Path                         | Contents                                                                            |
+| ---------------------------- | ----------------------------------------------------------------------------------- |
+| `test/harness_test.go`       | Builds the binary, starts and stops the service, HTTP helpers for the tests         |
+| `test/kill_test.go`          | The kill test and the three failpoint crash tests                                   |
+| `test/scheduling_test.go`    | Results, output, failure, timeout, pause, overlap, missed in downtime, history trim |
+| `test/shutdown_unix_test.go` | Graceful stop on SIGTERM, and the kill after the drain timeout                      |
+| `test/chaos_unix_test.go`    | The chaos test                                                                      |
+| `test/smoke_test.go`         | The service starts, and starts again on the same database after a kill              |
+| `Dockerfile`                 | Builds the service image and the test image                                         |
+| `docker-compose.yml`         | The `scheduler` service with its volume, and the `test` and `lint` commands         |
+| `.github/workflows/ci.yml`   | CI: lint, tests, and a `docker compose up` check                                    |
+| `.golangci.yml`              | Linter settings                                                                     |
+| `docs/TASK.md`               | The brief                                                                           |
+| `DESIGN.md`                  | The guarantee, the decisions, dropped designs, assumptions, known limits            |
+| `llm-log/`                   | Prompt log                                                                          |
+| `.cursor/rules/`             | Rules the AI assistant follows in this repo                                         |
 
 ## Time spent
 
