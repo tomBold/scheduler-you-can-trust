@@ -19,7 +19,16 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Tests
-        run: docker compose run --rm --build test
+        run: |
+          mkdir -p test-results
+          docker compose run --rm --build -v "${{ github.workspace }}/test-results:/test-results" test gotestsum --format github-actions --format-hide-empty-pkg --junitfile /test-results/junit.xml -- -count=1 ./...
+
+      - name: Upload the test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: test-results/junit.xml
 
   compose-up:
     runs-on: ubuntu-latest

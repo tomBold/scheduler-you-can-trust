@@ -7,8 +7,12 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -o /out/scheduler ./cmd/scheduler
 
+FROM golang:1.26-alpine AS gotestsum
+RUN go install gotest.tools/gotestsum@v1.13.0
+
 FROM build AS test
-CMD ["sh", "test/report.sh"]
+COPY --from=gotestsum /go/bin/gotestsum /go/bin/gotestsum
+CMD ["gotestsum", "--format", "testname", "--format-hide-empty-pkg", "--", "-count=1", "./..."]
 
 # Jobs are shell commands: the runtime image must keep /bin/sh (no scratch or distroless).
 FROM alpine:3.22 AS runtime

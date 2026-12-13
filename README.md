@@ -78,7 +78,7 @@ One command, in a Linux container:
 docker compose run --rm --build test
 ```
 
-When the tests pass, it prints one line per package and `0 tests failed`. The service log is printed only when a test fails. That failure is red, and the run ends with how many tests failed. `go test ./...` also works. On a machine without `sh` (plain Windows) it skips the tests that run commands, so use the Docker command there.
+It prints one line per test, and a `DONE` line with how many ran and how many failed. A package with no tests is left out. The service log is printed only for a test that failed. `go test ./...` also works. On a machine without `sh` (plain Windows) it skips the tests that run commands, so use the Docker command there.
 
 The tests that matter most are in `test/`. They build the real binary, run it as a separate process against a temporary database, and talk to it over HTTP:
 
@@ -97,7 +97,7 @@ What each test proves, and what it does not, is in [DESIGN.md](DESIGN.md) under 
 The chaos test does 5 restarts in a normal run (about 25 seconds). To run it for longer:
 
 ```sh
-docker compose run --rm -e CHAOS_RESTARTS=40 test go test -count=1 -v -timeout 0 -run Chaos ./test
+docker compose run --rm -e CHAOS_RESTARTS=40 test gotestsum --format testname -- -count=1 -timeout 0 -run Chaos ./test
 ```
 
 ## Linter and CI
@@ -111,7 +111,7 @@ This runs [golangci-lint](https://golangci-lint.run) with the settings in `.gola
 `.github/workflows/ci.yml` runs on every push and pull request, as four jobs:
 
 - `lint`: the linter command above.
-- `test`: the test command above. A passing run prints one line per package. A failure is red and includes the service log, and the run ends with how many failed.
+- `test`: the same tests, printed for GitHub. Each test is grouped in the log, a failure is marked on the job, and the run uploads a `test-report` file named `junit.xml`.
 - `compose-up`: `docker compose up --build --wait`, then a request to `/healthz`, then `bash --version && curl --version` inside the service container.
 - `container-kill`: `bash test/container_kill.sh` on the CI machine, which kills the whole container.
 
@@ -302,8 +302,7 @@ Tests against the real binary, and everything around the code:
 | `test/shutdown_unix_test.go` | Graceful stop on SIGTERM, and the kill after the drain timeout                       |
 | `test/chaos_unix_test.go`    | The chaos test                                                                       |
 | `test/smoke_test.go`         | The service starts, and starts again on the same database after a kill               |
-| `test/report.sh`             | Prints the service log only when a test fails, in red, with how many failed          |
-| `Dockerfile`                 | Builds the service image and the test image                                          |
+| `Dockerfile`                 | Builds the service image and the test image, which runs the tests with gotestsum     |
 | `docker-compose.yml`         | The `scheduler` service with its volume, and the `test` and `lint` commands          |
 | `.github/workflows/ci.yml`   | CI: lint, tests, a `docker compose up` check, and the container kill test            |
 | `.golangci.yml`              | Linter settings                                                                      |
