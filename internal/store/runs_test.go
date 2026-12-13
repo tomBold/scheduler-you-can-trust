@@ -266,36 +266,3 @@ func TestOccurrencesSkippedInARowAreSavedAsOneRangeRow(t *testing.T) {
 	assert.Nil(t, runs[3].LastDueAt)
 	assert.Equal(t, 1, runs[3].OccurrenceCount)
 }
-
-func TestTrimmingHistoryRemovesOnlyFinishedRunsThatEndedBeforeTheCutoff(t *testing.T) {
-	ctx := context.Background()
-	st, firstDueAt := storeWithDueSchedule(t)
-	minute := func(n int) time.Time { return firstDueAt.Add(time.Duration(n) * time.Minute) }
-	longAfterEverything := minute(100)
-	record := func(run PlannedRun) *Claim {
-		claim, err := st.Dispatch(ctx, "s1", longAfterEverything, func(Schedule, bool) (DispatchPlan, error) {
-			return DispatchPlan{Runs: []PlannedRun{run}, NextDueAt: run.DueAt.Add(time.Minute)}, nil
-		})
-		require.NoError(t, err)
-		return claim
-	}
-	endOfMissedRange := minute(6)
-
-	finishedLongAgo := record(PlannedRun{DueAt: minute(0), OccurrenceCount: 1, Status: StatusRunning})
-	succeed(t, st, finishedLongAgo.RunID, minute(0))
-	record(PlannedRun{DueAt: minute(1), OccurrenceCount: 1, Status: StatusMissed})
-	record(PlannedRun{DueAt: minute(2), OccurrenceCount: 1, Status: StatusRunning})
-	record(PlannedRun{DueAt: minute(3), LastDueAt: &endOfMissedRange, OccurrenceCount: 4, Status: StatusMissed})
-	record(PlannedRun{DueAt: minute(7), OccurrenceCount: 1, Status: StatusSkipped})
-
-	deleted, err := st.DeleteFinishedRunsDueBefore(ctx, minute(5))
-
-	require.NoError(t, err)
-	assert.EqualValues(t, 2, deleted)
-	var keptDueTimes []time.Time
-	for _, run := range runsOf(t, st) {
-		keptDueTimes = append(keptDueTimes, run.DueAt)
-	}
-	assert.Equal(t, []time.Time{minute(2), minute(3), minute(7)}, keptDueTimes,
-		"kept: the run still running, the range that ends after the cutoff, and the recent run")
-}

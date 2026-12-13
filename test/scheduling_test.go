@@ -1,7 +1,6 @@
 package test
 
 import (
-	"net/http"
 	"testing"
 	"time"
 
@@ -164,24 +163,4 @@ func TestOccurrencesDueWhileTheServiceWasDownAreSavedAsOneMissedRange(t *testing
 	for i := 1; i < len(runs); i++ {
 		assert.True(t, runs[i].DueAt.After(runs[i-1].DueAt), "every row covers a later due time than the row before it")
 	}
-}
-
-func TestRunsOlderThanTheHistoryRetentionAreRemovedAndTheScheduleStays(t *testing.T) {
-	requireShell(t)
-	t.Parallel()
-	databasePath := newDatabasePath(t)
-	beforeRetentionPassed := startService(t, databasePath)
-	schedule := beforeRetentionPassed.createSchedule(t, everySecond("exit 0"))
-	waitForRuns(t, beforeRetentionPassed, schedule.ID, store.StatusSucceeded, 1)
-	require.NotEmpty(t, beforeRetentionPassed.pauseAndWaitUntilNothingIsRunning(t, schedule.ID))
-
-	beforeRetentionPassed.kill()
-	time.Sleep(3 * time.Second)
-	afterRetentionPassed := startService(t, databasePath, "SCHEDULER_HISTORY_RETENTION=2s")
-
-	require.Eventually(t, func() bool {
-		return len(afterRetentionPassed.runsOldestFirst(t, schedule.ID)) == 0
-	}, 10*time.Second, 100*time.Millisecond, "runs older than the retention were not removed")
-	kept := callForJSON[store.Schedule](t, afterRetentionPassed, http.MethodGet, "/schedules/"+schedule.ID, nil, http.StatusOK)
-	assert.Equal(t, schedule.ID, kept.ID)
 }

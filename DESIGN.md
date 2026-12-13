@@ -33,7 +33,7 @@ flowchart LR
             transferApi["Export and import<br/>GET /schedules/export<br/>POST /schedules/import"]
             metricsApi["Metrics<br/>GET /metrics"]
         end
-        tickLoop["Scheduler<br/>recovery at start,<br/>then a tick every second,<br/>trims old history hourly"]
+        tickLoop["Scheduler<br/>recovery at start,<br/>then a tick every second"]
         executor["Executor<br/>runs one command<br/>per claimed run"]
     end
 
@@ -178,7 +178,7 @@ stateDiagram-v2
     skipped --> [*]
 ```
 
-The database enforces the one-way step: `FinishRun` and `MarkStarted` update a row only `WHERE status = 'running'`. A `skipped` row keeps its status but its count can grow while the same run is still in progress. Rows in a final status are removed by the history retention; a `running` row never is.
+The database enforces the one-way step: `FinishRun` and `MarkStarted` update a row only `WHERE status = 'running'`. A `skipped` row keeps its status but its count can grow while the same run is still in progress.
 
 ### States of a schedule
 
@@ -235,7 +235,7 @@ Not proven: that no interleaving at all can break it. That rests on the unique c
 - **Daylight saving time.** The behaviour of `robfig/cron` v3.0.1 is the policy, fixed by a test. A local time that does not exist is skipped that day (`30 2 * * *` in New York does not run on 8 March 2026). A local time that happens twice runs twice (`30 1 * * *` runs at 01:30 EDT and again at 01:30 EST on 1 November 2026). Those are two occurrences an hour apart, and each is started at most once.
 - **Interval schedules.** The next due time is the previous due time plus the interval, not the finish time. The first run is one interval after the schedule is created. Minimum 1s.
 - **Commands** run with `sh -c`, in the schedule's working directory, with the service's environment plus the schedule's `env` plus `SCHEDULER_RUN_ID`. Each runs in its own process group.
-- **Command output** is kept so that a failed run can be investigated from the API alone. Standard output and standard error go into one buffer in memory, and it is saved in the same database write as the result, as the `output` field of the run. Only the last 16 KiB are kept, because the end is where a failing command usually says why, and a limit keeps one noisy job from filling the database; `output_truncated` says when the beginning was dropped. It is trimmed with the run by the history retention. Saving it only at the end is the simple choice and has a price: an `interrupted` run has no output.
+- **Command output** is kept so that a failed run can be investigated from the API alone. Standard output and standard error go into one buffer in memory, and it is saved in the same database write as the result, as the `output` field of the run. Only the last 16 KiB are kept, because the end is where a failing command usually says why, and a limit keeps one noisy job from filling the database; `output_truncated` says when the beginning was dropped. Saving it only at the end is the simple choice and has a price: an `interrupted` run has no output.
 - **Max runtime (1h by default).** After that the whole process group is killed and the run is `failed` with reason `timeout`.
 - **Could not start** (for example the working directory does not exist): `failed` with the error as the reason, no exit code, no start time.
 - **Shutdown.** SIGTERM stops dispatching and waits up to 30s for running commands, so a normal deploy interrupts nothing. Anything still running after that is killed and saved as `failed` with a reason. Compose gives the container 45s to stop.
@@ -244,8 +244,7 @@ Not proven: that no interleaving at all can break it. That rests on the unique c
 - **Delete** is soft, so the run history stays readable. A run in progress finishes.
 - **Import** is an upsert by id and never deletes. It keeps `next_due_at` unless the schedule is new, its cron, interval or timezone changed, or it goes from paused or deleted to active; then it is computed from now. So importing the same JSON twice changes nothing.
 - **Run rows keep a copy of the command**, so history stays true after an import changes the schedule.
-- **History retention (30 days by default).** Finished runs whose due time is older than this are deleted, at start-up and then once an hour, so the table does not grow without end. A run that is still `running` is never deleted. Schedules are not touched.
-- **Metrics are counted from the database on every request**, not kept as counters in memory. `/metrics` reports occurrences per run status and schedules per state, in the Prometheus text format, written by hand without a client library. Counting from the database means a restart does not reset the numbers and they always agree with the run history. The price is that they cover only the history that is kept, so they can go down.
+- **Metrics are counted from the database on every request**, not kept as counters in memory. `/metrics` reports occurrences per run status and schedules per state, in the Prometheus text format, written by hand without a client library. Counting from the database means a restart does not reset the numbers and they always agree with the run history.
 - **No retries**, also not after a non-zero exit. A retry is a second start of the same occurrence.
 
 ## Designs I dropped
@@ -265,8 +264,7 @@ Things the brief did not say.
 - **What a command can use.** The brief says a job is a command "available to the service". The image is Alpine with BusyBox `sh` and its tools, plus `bash` and `curl`. Nothing else is installed: no `python`, no `make`. A command still runs with `sh -c`, so one that needs bash syntax has to call `bash -c` or a script itself. A command that needs a missing program is saved as `failed` with exit code 127. Whoever runs the service adds what its jobs need to the image.
 - **The service runs on Linux**, in the container. Killing a command together with the processes it started needs Unix process groups (`internal/executor/procgroup_unix.go`). The code also compiles on Windows, so that it can be built and unit-tested there, but that build is not meant to run jobs: on a timeout or shutdown it kills only the shell (`internal/executor/procgroup_other.go`).
 - **What survives.** The database survives the loss of the process or the container while the volume is intact. It does not survive the loss of the disk.
-- **Clock.** The system clock is roughly right and does not jump. A backwards jump delays runs. It cannot cause a second start: dispatch only ever moves `next_due_at` forward, and the unique constraint covers a resume or import after the jump for as long as the run's row is kept.
-- **Thirty days of run history is enough** to find out why a run did not happen. `SCHEDULER_HISTORY_RETENTION` changes it.
+- **Clock.** The system clock is roughly right and does not jump. A backwards jump delays runs. It cannot cause a second start: dispatch only ever moves `next_due_at` forward, and the unique constraint covers a resume or import after the jump.
 - **Late is worse than never** past the grace period. A caller who wants the opposite can raise `SCHEDULER_GRACE`.
 - **Skipping is the right answer to overlap.** Running two copies of the same job side by side is the less safe default.
 
@@ -275,8 +273,8 @@ Things the brief did not say.
 - **A command that outlives the service.** In Docker, when the service dies the container stops and its commands die with it. Outside a container, a command can keep running after the service is killed and finish on its own; its run still says `interrupted`. In that case the next occurrence can start while the old command is still running, so the overlap rule is not kept after a kill of the service process alone.
 - **Processes a command puts in the background** and leaves behind are not tracked. A timeout or shutdown kills the process group, but a process that left the group escapes. If such a process keeps the command's output open, the run is saved up to 2 seconds after the command itself ended, with those seconds counted in its duration; what the process prints after that is lost.
 - **Output of an interrupted run is lost.** Output is held in memory until the command ends, so the run that was cut off by a crash, the one most worth investigating, has none.
-- **Output makes the database larger.** A run keeps up to 16 KiB of it. A job that prints that much every second adds about 1.4 GB a day until the history retention removes it.
+- **Run history is never trimmed.** Every run row stays in SQLite, including up to 16 KiB of command output, so the database grows over time.
 - **Output is readable by every caller**, like everything else in the API. A command that prints a secret puts it in the run history.
 - **A result that cannot be saved.** If the database write after a command ends fails, the run stays `running` (and the schedule keeps being skipped) until the next restart marks it `interrupted`. The error is logged.
-- **Deleted schedules stay in the database.** Delete is soft so that history stays readable; only runs are trimmed, never schedules.
+- **Deleted schedules stay in the database.** Delete is soft so that history stays readable.
 - **Request bodies are limited to 1 MB.** An import is one request body (the JSON array that export returns), so a larger set of schedules has to be sent as several imports.

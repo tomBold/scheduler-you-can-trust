@@ -86,7 +86,7 @@ The tests that matter most are in `test/`. They build the real binary, run it as
 | ---------------------------- | ------------------------------------------------------------------------------------- |
 | `test/kill_test.go`          | The kill test: SIGKILL the service mid-run, restart, check nothing is started twice   |
 | `test/kill_test.go`          | Crash at three points of a run (failpoints): the run is never started a second time   |
-| `test/scheduling_test.go`    | Results, output, failure, timeout, pause, overlap, missed in downtime, history trim   |
+| `test/scheduling_test.go`    | Results, output, failure, timeout, pause, overlap, missed during downtime             |
 | `test/shutdown_unix_test.go` | SIGTERM lets a running command finish; after the drain timeout it is killed and saved |
 | `test/chaos_unix_test.go`    | Chaos: random kills and stops while commands fail at random, then checks the history  |
 
@@ -219,7 +219,6 @@ scheduler_schedules{state="active"} 4
 - `scheduler_occurrences` has one line per run status. It counts occurrences, not rows: a `missed` row that covers 7 occurrences counts as 7.
 - `scheduler_schedules` has one line for `active` and one for `paused`.
 - The numbers are read from the database on every request, so they are the same after a restart.
-- They cover the history that is kept (30 days by default). A number goes down when old runs are removed, so alert on a value above zero or on a rise, not on a total since start.
 
 ## Settings
 
@@ -232,7 +231,6 @@ Environment variables of the service:
 | `SCHEDULER_GRACE`             | `1m`           | How late an occurrence may still be started; later than this it is `missed`   |
 | `SCHEDULER_MAX_RUNTIME`       | `1h`           | A command running longer than this is killed and saved as `failed`            |
 | `SCHEDULER_DRAIN_TIMEOUT`     | `30s`          | On SIGTERM, how long to wait for running commands before killing them         |
-| `SCHEDULER_HISTORY_RETENTION` | `720h`         | Finished runs due longer ago than this are removed from the history (30 days) |
 | `SCHEDULER_FAILPOINT`         | empty          | Tests only: the service exits on purpose at the named point of a run          |
 
 `SCHEDULER_FAILPOINT` is `crash-after-claim`, `crash-after-launch` or `crash-before-result`. The tests in `test/kill_test.go` use them.
@@ -286,7 +284,7 @@ The service, one file per line. Each `internal/` directory also holds the unit t
 | `internal/api/metrics.go`              | `/metrics` in the Prometheus text format                                                        |
 | `internal/store/store.go`              | Opens the SQLite file and holds the schema of both tables                                       |
 | `internal/store/schedules.go`          | Reads and writes the `schedules` table                                                          |
-| `internal/store/runs.go`               | The `runs` table: the claim transaction, start, result, recovery, history, trimming             |
+| `internal/store/runs.go`               | The `runs` table: the claim transaction, start, result, recovery, history                       |
 | `internal/store/import.go`             | The export query and the import, which creates or updates by id                                 |
 | `internal/store/metrics.go`            | The counts behind `/metrics`                                                                    |
 | `internal/scheduler/scheduler.go`      | The tick loop, launch of a claimed run, recovery at start, drain at shutdown, failpoints        |
@@ -302,7 +300,7 @@ Tests against the real binary, and everything around the code:
 | ---------------------------- | ----------------------------------------------------------------------------------- |
 | `test/harness_test.go`       | Builds the binary, starts and stops the service, HTTP helpers for the tests         |
 | `test/kill_test.go`          | The kill test and the three failpoint crash tests                                   |
-| `test/scheduling_test.go`    | Results, output, failure, timeout, pause, overlap, missed in downtime, history trim |
+| `test/scheduling_test.go`    | Results, output, failure, timeout, pause, overlap, missed during downtime           |
 | `test/shutdown_unix_test.go` | Graceful stop on SIGTERM, and the kill after the drain timeout                      |
 | `test/chaos_unix_test.go`    | The chaos test                                                                      |
 | `test/smoke_test.go`         | The service starts, and starts again on the same database after a kill              |

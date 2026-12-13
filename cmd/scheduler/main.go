@@ -24,7 +24,6 @@ const (
 	defaultGrace        = time.Minute
 	defaultMaxRuntime   = time.Hour
 	defaultDrainTimeout = 30 * time.Second
-	defaultRetention    = 30 * 24 * time.Hour
 	httpShutdownTimeout = 10 * time.Second
 )
 
@@ -61,7 +60,6 @@ func schedulerConfigFromEnv() (scheduler.Config, error) {
 	grace, graceErr := durationFromEnv("SCHEDULER_GRACE", defaultGrace)
 	maxRuntime, maxRuntimeErr := durationFromEnv("SCHEDULER_MAX_RUNTIME", defaultMaxRuntime)
 	drainTimeout, drainErr := durationFromEnv("SCHEDULER_DRAIN_TIMEOUT", defaultDrainTimeout)
-	retention, retentionErr := durationFromEnv("SCHEDULER_HISTORY_RETENTION", defaultRetention)
 
 	var failpointErr error
 	failpoint := os.Getenv("SCHEDULER_FAILPOINT")
@@ -70,12 +68,11 @@ func schedulerConfigFromEnv() (scheduler.Config, error) {
 	}
 
 	return scheduler.Config{
-		Grace:            grace,
-		MaxRuntime:       maxRuntime,
-		DrainTimeout:     drainTimeout,
-		HistoryRetention: retention,
-		Failpoint:        failpoint,
-	}, errors.Join(graceErr, maxRuntimeErr, drainErr, retentionErr, failpointErr)
+		Grace:        grace,
+		MaxRuntime:   maxRuntime,
+		DrainTimeout: drainTimeout,
+		Failpoint:    failpoint,
+	}, errors.Join(graceErr, maxRuntimeErr, drainErr, failpointErr)
 }
 
 func run(logger *slog.Logger) error {
@@ -118,8 +115,7 @@ func run(logger *slog.Logger) error {
 	serveErr := make(chan error, 1)
 	go func() {
 		logger.Info("scheduler started", "addr", addr, "database", databasePath,
-			"grace", config.Grace.String(), "max_runtime", config.MaxRuntime.String(), "drain_timeout", config.DrainTimeout.String(),
-			"history_retention", config.HistoryRetention.String())
+			"grace", config.Grace.String(), "max_runtime", config.MaxRuntime.String(), "drain_timeout", config.DrainTimeout.String())
 		serveErr <- srv.Serve(listener)
 	}()
 
