@@ -84,12 +84,15 @@ The tests that matter most are in `test/`. They build the real binary, run it as
 
 | Test file                    | What it does                                                                          |
 | ---------------------------- | ------------------------------------------------------------------------------------- |
-| `test/kill_test.go`          | The kill test: SIGKILL the service mid-run, restart, check nothing is started twice   |
+| `test/kill_test.go`          | SIGKILL the service process mid-run, restart, check nothing is started twice          |
+| `test/container_kill.sh`     | SIGKILL the whole container mid-run; the command dies with it and writes no end line  |
 | `test/scheduling_test.go`    | Results, output, failure, timeout, pause, overlap, missed during downtime             |
 | `test/shutdown_unix_test.go` | SIGTERM lets a running command finish; after the drain timeout it is killed and saved |
 | `test/chaos_unix_test.go`    | Chaos: random kills and stops while commands fail at random, then checks the history  |
 
 What each test proves, and what it does not, is in [DESIGN.md](DESIGN.md) under "What the tests prove, and what they do not".
+
+`test/container_kill.sh` is not part of `go test`. CI runs it on the Linux host. To run it yourself: `bash test/container_kill.sh`, with Docker running and `127.0.0.1:8080` free. It removes its own Compose project and volume when it finishes.
 
 The chaos test does 5 restarts in a normal run (about 25 seconds). To run it for longer:
 
@@ -105,11 +108,12 @@ docker compose run --rm lint
 
 This runs [golangci-lint](https://golangci-lint.run) with the settings in `.golangci.yml`.
 
-`.github/workflows/ci.yml` runs on every push and pull request, as three jobs:
+`.github/workflows/ci.yml` runs on every push and pull request, as four jobs:
 
 - `lint`: the linter command above.
 - `test`: the test command above.
 - `compose-up`: `docker compose up --build --wait`, then a request to `/healthz`, then `bash --version && curl --version` inside the service container.
+- `container-kill`: `bash test/container_kill.sh` on the CI machine, which kills the whole container.
 
 ## API
 
@@ -253,17 +257,15 @@ Not built, on purpose (all are nice-to-haves or outside the brief):
 
 Not verified:
 
-- The kill test sends SIGKILL to the service process and checks the occurrence is not started twice. It does not stop the command: outside a container that command can keep running. Killing the whole container (`docker compose kill -s SIGKILL`) was tried by hand only; there the command dies with the container
 - Loss of power. The claim relies on SQLite's `synchronous=FULL` and on the disk honouring it; no test cuts power
 
 Known limits are listed in the last section of [DESIGN.md](DESIGN.md).
 
 What I would do next, in this order:
 
-1. Automate the container-level kill test (`docker compose kill -s SIGKILL` mid-run), so the check done by hand runs in CI
-2. Add a way to re-run an `interrupted` or `missed` run by hand. At-most-once leaves that decision to a person, and today the person has no tool for it
-3. Write the command's output to disk while it runs, so an `interrupted` run keeps what it printed before the service stopped
-4. Take a lock on the database file at start-up, so a second process on the same file refuses to start
+1. Add a way to re-run an `interrupted` or `missed` run by hand. At-most-once leaves that decision to a person, and today the person has no tool for it
+2. Write the command's output to disk while it runs, so an `interrupted` run keeps what it printed before the service stopped
+3. Take a lock on the database file at start-up, so a second process on the same file refuses to start
 
 ## Layout
 
@@ -291,22 +293,23 @@ The service, one file per line. Each `internal/` directory also holds the unit t
 
 Tests against the real binary, and everything around the code:
 
-| Path                         | Contents                                                                            |
-| ---------------------------- | ----------------------------------------------------------------------------------- |
-| `test/harness_test.go`       | Builds the binary, starts and stops the service, HTTP helpers for the tests         |
-| `test/kill_test.go`          | The kill test: SIGKILL mid-run, restart, check nothing is started twice             |
-| `test/scheduling_test.go`    | Results, output, failure, timeout, pause, overlap, missed during downtime           |
-| `test/shutdown_unix_test.go` | Graceful stop on SIGTERM, and the kill after the drain timeout                      |
-| `test/chaos_unix_test.go`    | The chaos test                                                                      |
-| `test/smoke_test.go`         | The service starts, and starts again on the same database after a kill              |
-| `Dockerfile`                 | Builds the service image and the test image                                         |
-| `docker-compose.yml`         | The `scheduler` service with its volume, and the `test` and `lint` commands         |
-| `.github/workflows/ci.yml`   | CI: lint, tests, and a `docker compose up` check                                    |
-| `.golangci.yml`              | Linter settings                                                                     |
-| `docs/TASK.md`               | The brief                                                                           |
-| `DESIGN.md`                  | The guarantee, the decisions, dropped designs, assumptions, known limits            |
-| `llm-log/`                   | Prompt log                                                                          |
-| `.cursor/rules/`             | Rules the AI assistant follows in this repo                                         |
+| Path                         | Contents                                                                             |
+| ---------------------------- | ------------------------------------------------------------------------------------ |
+| `test/harness_test.go`       | Builds the binary, starts and stops the service, HTTP helpers for the tests          |
+| `test/kill_test.go`          | SIGKILL the service process mid-run, restart, check nothing is started twice         |
+| `test/container_kill.sh`     | SIGKILL the whole container mid-run; the command dies with it and writes no end line |
+| `test/scheduling_test.go`    | Results, output, failure, timeout, pause, overlap, missed during downtime            |
+| `test/shutdown_unix_test.go` | Graceful stop on SIGTERM, and the kill after the drain timeout                       |
+| `test/chaos_unix_test.go`    | The chaos test                                                                       |
+| `test/smoke_test.go`         | The service starts, and starts again on the same database after a kill               |
+| `Dockerfile`                 | Builds the service image and the test image                                          |
+| `docker-compose.yml`         | The `scheduler` service with its volume, and the `test` and `lint` commands          |
+| `.github/workflows/ci.yml`   | CI: lint, tests, a `docker compose up` check, and the container kill test            |
+| `.golangci.yml`              | Linter settings                                                                      |
+| `docs/TASK.md`               | The brief                                                                            |
+| `DESIGN.md`                  | The guarantee, the decisions, dropped designs, assumptions, known limits             |
+| `llm-log/`                   | Prompt log                                                                           |
+| `.cursor/rules/`             | Rules the AI assistant follows in this repo                                          |
 
 ## Time spent
 

@@ -38,3 +38,11 @@ jobs:
       - name: Service logs
         if: always()
         run: docker compose logs
+
+  container-kill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Kill the whole container mid-run
+        run: bash test/container_kill.sh
