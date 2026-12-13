@@ -8,7 +8,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -o /out/scheduler ./cmd/scheduler
 
 FROM build AS test
-CMD ["go", "test", "-count=1", "./..."]
+CMD ["go", "test", "-count=1", "-v", "./..."]
 
 # Jobs are shell commands: the runtime image must keep /bin/sh (no scratch or distroless).
 FROM alpine:3.22 AS runtime

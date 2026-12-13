@@ -78,7 +78,7 @@ One command, in a Linux container:
 docker compose run --rm --build test
 ```
 
-`go test ./...` also works. On a machine without `sh` (plain Windows) it skips the tests that run commands, so use the Docker command there.
+That command prints the name of every test. `go test ./...` also works. On a machine without `sh` (plain Windows) it skips the tests that run commands, so use the Docker command there.
 
 The tests that matter most are in `test/`. They build the real binary, run it as a separate process against a temporary database, and talk to it over HTTP:
 
@@ -111,7 +111,7 @@ This runs [golangci-lint](https://golangci-lint.run) with the settings in `.gola
 `.github/workflows/ci.yml` runs on every push and pull request, as four jobs:
 
 - `lint`: the linter command above.
-- `test`: the test command above.
+- `test`: the test command above. The log names every test.
 - `compose-up`: `docker compose up --build --wait`, then a request to `/healthz`, then `bash --version && curl --version` inside the service container.
 - `container-kill`: `bash test/container_kill.sh` on the CI machine, which kills the whole container.
 
