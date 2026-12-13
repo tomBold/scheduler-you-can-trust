@@ -94,6 +94,8 @@ func (s *Scheduler) dispatchDue(ctx, commandsMayRun context.Context) {
 		if claim == nil {
 			continue
 		}
+		s.logger.Info("occurrence claimed and not started yet",
+			"run_id", claim.RunID, "schedule_id", claim.Schedule.ID, "due_at", claim.Schedule.NextDueAt)
 		s.inFlight.Add(1)
 		go s.execute(commandsMayRun, *claim)
 	}
@@ -129,7 +131,9 @@ func (s *Scheduler) execute(commandsMayRun context.Context, claim store.Claim) {
 	}, func(startedAt time.Time) {
 		if err := s.store.MarkStarted(ctx, claim.RunID, startedAt); err != nil {
 			log.Error("command started but the start time could not be saved", "error", err)
+			return
 		}
+		log.Info("command started", "started_at", startedAt)
 	})
 
 	outcome := s.outcomeOf(result)
