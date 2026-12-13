@@ -257,7 +257,6 @@ Not built, on purpose (all are nice-to-haves or outside the brief):
 
 Not verified:
 
-- The GitHub Actions workflow has not run yet. The three commands it runs pass locally
 - Killing the whole container mid-run (`docker compose kill -s SIGKILL`) was tried once by hand and behaved as designed. The automated kill test kills the service process only
 - Loss of power. The claim relies on SQLite's `synchronous=FULL` and on the disk honouring it; no test cuts power
 
