@@ -157,6 +157,48 @@ flowchart TD
 
 Not drawn: when several occurrences of a schedule are due at once, the ones before the latest are saved in the same transaction as one `missed` row.
 
+### States of a run
+
+A run row is written once as `running`, `missed` or `skipped`. Only `running` ever changes, and it changes once. No status leads back to `running`, which is the guarantee in one picture.
+
+```mermaid
+stateDiagram-v2
+    [*] --> running: claim saved before the launch
+    [*] --> missed: found too late, or a later occurrence was already due
+    [*] --> skipped: previous run of the schedule still running
+
+    running --> succeeded: exit code 0
+    running --> failed: other exit code, could not start, killed at max runtime or at shutdown
+    running --> interrupted: service stopped, set by recovery at the next start
+
+    succeeded --> [*]
+    failed --> [*]
+    interrupted --> [*]
+    missed --> [*]
+    skipped --> [*]
+```
+
+The database enforces the one-way step: `FinishRun` and `MarkStarted` update a row only `WHERE status = 'running'`. A `skipped` row keeps its status but its count can grow while the same run is still in progress. Rows in a final status are removed by the history retention; a `running` row never is.
+
+### States of a schedule
+
+Only an active schedule is dispatched. Pausing or deleting a schedule does not stop a run that is in progress.
+
+```mermaid
+stateDiagram-v2
+    [*] --> active: create, or import of a new id
+    [*] --> paused: create or import with paused true
+
+    active --> paused: pause, or import with paused true
+    paused --> active: resume, or import with paused false
+    active --> deleted: delete
+    paused --> deleted: delete
+    deleted --> active: import of the same id
+    deleted --> paused: import of the same id with paused true
+```
+
+Going back to active (by resume, or by an import that un-pauses or restores) sets the next due time from now, so nothing from the time in between is caught up. A deleted schedule keeps its row and its run history.
+
 ### After a crash
 
 What the history shows after a crash, by the moment of the crash:
