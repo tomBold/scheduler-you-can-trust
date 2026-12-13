@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	defaultAddr         = ":8080"
+	defaultAddr         = "127.0.0.1:8080"
 	defaultDatabasePath = "scheduler.db"
 	defaultMaxRuntime   = time.Hour
 	defaultDrainTimeout = 30 * time.Second

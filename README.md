@@ -68,7 +68,7 @@ curl localhost:8080/schedules/<id>/runs
 
 - The port is published on `127.0.0.1` only, because the API runs shell commands and has no authentication.
 - Data is kept in the `scheduler-data` volume, so it survives `docker compose down` (but not `docker compose down -v`).
-- Without Docker: `go run ./cmd/scheduler`. This needs Go 1.26+, and `sh` on the PATH to run commands.
+- Without Docker: `go run ./cmd/scheduler`. It listens on `127.0.0.1:8080`. This needs Go 1.26+, and `sh` on the PATH to run commands. Set `SCHEDULER_ADDR` to listen on another address.
 
 ## How to run the tests
 
@@ -223,12 +223,12 @@ scheduler_schedules{state="active"} 4
 
 Environment variables of the service:
 
-| Variable                      | Default        | Meaning                                                                       |
-| ----------------------------- | -------------- | ----------------------------------------------------------------------------- |
-| `SCHEDULER_ADDR`              | `:8080`        | Address the HTTP server listens on                                            |
-| `SCHEDULER_DB`                | `scheduler.db` | Path of the SQLite file (`/data/scheduler.db` in the container)               |
-| `SCHEDULER_MAX_RUNTIME`       | `1h`           | A command running longer than this is killed and saved as `failed`            |
-| `SCHEDULER_DRAIN_TIMEOUT`     | `30s`          | On SIGTERM, how long to wait for running commands before killing them         |
+| Variable                      | Default          | Meaning                                                                       |
+| ----------------------------- | --------------   | ----------------------------------------------------------------------------- |
+| `SCHEDULER_ADDR`              | `127.0.0.1:8080` | Listen address. Loopback by default; the image sets `:8080`                   |
+| `SCHEDULER_DB`                | `scheduler.db`   | Path of the SQLite file (`/data/scheduler.db` in the container)               |
+| `SCHEDULER_MAX_RUNTIME`       | `1h`             | A command running longer than this is killed and saved as `failed`            |
+| `SCHEDULER_DRAIN_TIMEOUT`     | `30s`            | On SIGTERM, how long to wait for running commands before killing them         |
 
 ## Nice-to-haves from the brief
 
@@ -253,7 +253,7 @@ Not built, on purpose (all are nice-to-haves or outside the brief):
 
 Not verified:
 
-- Killing the whole container mid-run (`docker compose kill -s SIGKILL`) was tried by hand only, and behaved as designed. The automated kill test kills the service process, which is what the brief asks for
+- The kill test sends SIGKILL to the service process and checks the occurrence is not started twice. It does not stop the command: outside a container that command can keep running. Killing the whole container (`docker compose kill -s SIGKILL`) was tried by hand only; there the command dies with the container
 - Loss of power. The claim relies on SQLite's `synchronous=FULL` and on the disk honouring it; no test cuts power
 
 Known limits are listed in the last section of [DESIGN.md](DESIGN.md).
