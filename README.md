@@ -236,7 +236,7 @@ Not built, on purpose (all are nice-to-haves or outside the brief):
 
 Not verified:
 
-- Killing the whole container mid-run (`docker compose kill -s SIGKILL`) was tried once by hand and behaved as designed. The automated kill test kills the service process only
+- Killing the whole container mid-run (`docker compose kill -s SIGKILL`) was tried by hand only, and behaved as designed. The automated kill test kills the service process, which is what the brief asks for
 - Loss of power. The claim relies on SQLite's `synchronous=FULL` and on the disk honouring it; no test cuts power
 
 Known limits are listed in the last section of [DESIGN.md](DESIGN.md).
