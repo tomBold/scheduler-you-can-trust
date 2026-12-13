@@ -2,7 +2,27 @@
 
 A small scheduling service. Callers register jobs over HTTP: a cron expression or an interval, plus a shell command. The service runs them when they are due and keeps a history of every run. The brief is in [docs/TASK.md](docs/TASK.md).
 
-**Guarantee: at-most-once.** Each due occurrence of a schedule is started at most one time. After a crash the service never re-runs anything on its own; a run it cannot account for is saved as `interrupted`, with a reason. The reasoning, the crash windows and the limits are in [DESIGN.md](DESIGN.md).
+**Guarantee: at-most-once.** Each due occurrence of a schedule is started at most one time.
+
+## The guarantee
+
+A schedule that is due every hour has one occurrence per hour. For each occurrence the service starts the command once or not at all. It never starts it twice, also not after a crash.
+
+Why this one and not at-least-once: a command is any shell command. The service cannot know whether running it twice is harmless (a report) or not (an email, a payment), so it never decides that on its own.
+
+How the code keeps it:
+
+1. **Claim first.** Before a command is started, a row for that occurrence is saved to disk with status `running`. The database allows only one row per schedule and due time.
+2. **Then launch.** A command is started only from a claim that was saved.
+3. **Never re-run after a restart.** At start-up every row still `running` becomes `interrupted`. Nothing is started again.
+
+What it costs: an occurrence can end up not run, or cut off part-way. That is never silent. The run history shows it, with a reason, and the service log has a warning:
+
+- `interrupted`: the service stopped while the run was claimed. Whether the command finished is unknown.
+- `missed`: the occurrence was found too late to start, for example after downtime.
+- `skipped`: the previous run of the same schedule was still running.
+
+Running such an occurrence again is a decision for a person. The reasoning in full, every crash window and the limits are in [DESIGN.md](DESIGN.md).
 
 ## How to run it
 
