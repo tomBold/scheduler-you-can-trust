@@ -48,6 +48,37 @@ func claimAndBeDueAgainAMillisecondLater(schedule store.Schedule, _ bool) (store
 	}, nil
 }
 
+func TestDueCronScheduleIsClaimedAndIsDueNextAtItsWallClockTimeInItsTimezone(t *testing.T) {
+	ctx := context.Background()
+	sched, st, _ := schedulerWithCapturedLog(t)
+	sched.config.MaxRuntime = time.Minute
+	justDue := Now().Add(-time.Second)
+	require.NoError(t, st.CreateSchedule(ctx, store.Schedule{
+		Definition: store.Definition{ID: "noon", Cron: "0 12 * * *", Timezone: "Europe/Berlin", Command: "true"},
+		NextDueAt:  justDue,
+		CreatedAt:  justDue,
+	}))
+
+	sched.dispatchDue(ctx, ctx)
+	sched.inFlight.Wait()
+
+	runs, err := st.ListRunsNewestFirst(ctx, "noon", 0, 10)
+	require.NoError(t, err)
+	require.NotEmpty(t, runs)
+	newest := runs[0]
+	assert.NotNil(t, newest.ClaimedAt)
+	assert.NotEqual(t, store.StatusRunning, newest.Status, "the command has ended and its result is saved")
+
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	require.NoError(t, err)
+	schedule, err := st.GetSchedule(ctx, "noon")
+	require.NoError(t, err)
+	nextInBerlin := schedule.NextDueAt.In(berlin)
+	assert.Equal(t, "12:00:00", nextInBerlin.Format(time.TimeOnly))
+	assert.True(t, schedule.NextDueAt.After(justDue))
+	assert.Less(t, schedule.NextDueAt.Sub(justDue), 25*time.Hour)
+}
+
 func TestOccurrenceMissedWhileTheServiceWasDownIsLoggedAsAWarning(t *testing.T) {
 	ctx := context.Background()
 	sched, st, log := schedulerWithCapturedLog(t)
