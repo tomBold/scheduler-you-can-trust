@@ -78,7 +78,7 @@ One command, in a Linux container:
 docker compose run --rm --build test
 ```
 
-That command prints the name of every test. `go test ./...` also works. On a machine without `sh` (plain Windows) it skips the tests that run commands, so use the Docker command there.
+That command prints the name of every test. A failed test, and a service log line with level `ERROR`, is printed in red, and the run ends with how many tests failed. `go test ./...` also works. On a machine without `sh` (plain Windows) it skips the tests that run commands, so use the Docker command there.
 
 The tests that matter most are in `test/`. They build the real binary, run it as a separate process against a temporary database, and talk to it over HTTP:
 
@@ -111,7 +111,7 @@ This runs [golangci-lint](https://golangci-lint.run) with the settings in `.gola
 `.github/workflows/ci.yml` runs on every push and pull request, as four jobs:
 
 - `lint`: the linter command above.
-- `test`: the test command above. The log names every test.
+- `test`: the test command above. The log names every test, prints a failure in red, and ends with how many failed.
 - `compose-up`: `docker compose up --build --wait`, then a request to `/healthz`, then `bash --version && curl --version` inside the service container.
 - `container-kill`: `bash test/container_kill.sh` on the CI machine, which kills the whole container.
 
@@ -302,6 +302,7 @@ Tests against the real binary, and everything around the code:
 | `test/shutdown_unix_test.go` | Graceful stop on SIGTERM, and the kill after the drain timeout                       |
 | `test/chaos_unix_test.go`    | The chaos test                                                                       |
 | `test/smoke_test.go`         | The service starts, and starts again on the same database after a kill               |
+| `test/report.sh`             | Prints each test name, colors a failure red, and ends with how many failed           |
 | `Dockerfile`                 | Builds the service image and the test image                                          |
 | `docker-compose.yml`         | The `scheduler` service with its volume, and the `test` and `lint` commands          |
 | `.github/workflows/ci.yml`   | CI: lint, tests, a `docker compose up` check, and the container kill test            |
