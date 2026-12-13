@@ -85,7 +85,6 @@ The tests that matter most are in `test/`. They build the real binary, run it as
 | Test file                    | What it does                                                                          |
 | ---------------------------- | ------------------------------------------------------------------------------------- |
 | `test/kill_test.go`          | The kill test: SIGKILL the service mid-run, restart, check nothing is started twice   |
-| `test/kill_test.go`          | Crash at three points of a run (failpoints): the run is never started a second time   |
 | `test/scheduling_test.go`    | Results, output, failure, timeout, pause, overlap, missed during downtime             |
 | `test/shutdown_unix_test.go` | SIGTERM lets a running command finish; after the drain timeout it is killed and saved |
 | `test/chaos_unix_test.go`    | Chaos: random kills and stops while commands fail at random, then checks the history  |
@@ -231,9 +230,6 @@ Environment variables of the service:
 | `SCHEDULER_GRACE`             | `1m`           | How late an occurrence may still be started; later than this it is `missed`   |
 | `SCHEDULER_MAX_RUNTIME`       | `1h`           | A command running longer than this is killed and saved as `failed`            |
 | `SCHEDULER_DRAIN_TIMEOUT`     | `30s`          | On SIGTERM, how long to wait for running commands before killing them         |
-| `SCHEDULER_FAILPOINT`         | empty          | Tests only: the service exits on purpose at the named point of a run          |
-
-`SCHEDULER_FAILPOINT` is `crash-after-claim`, `crash-after-launch` or `crash-before-result`. The tests in `test/kill_test.go` use them.
 
 ## Nice-to-haves from the brief
 
@@ -287,7 +283,7 @@ The service, one file per line. Each `internal/` directory also holds the unit t
 | `internal/store/runs.go`               | The `runs` table: the claim transaction, start, result, recovery, history                       |
 | `internal/store/import.go`             | The export query and the import, which creates or updates by id                                 |
 | `internal/store/metrics.go`            | The counts behind `/metrics`                                                                    |
-| `internal/scheduler/scheduler.go`      | The tick loop, launch of a claimed run, recovery at start, drain at shutdown, failpoints        |
+| `internal/scheduler/scheduler.go`      | The tick loop, launch of a claimed run, recovery at start, drain at shutdown                    |
 | `internal/scheduler/plan.go`           | Decides what happens to a due schedule: start it, or record `missed` or `skipped`               |
 | `internal/scheduler/timing.go`         | Validates a schedule and computes its next due time, using the cron library                     |
 | `internal/executor/executor.go`        | Runs one command: env, workdir, output, max runtime                                             |
@@ -299,7 +295,7 @@ Tests against the real binary, and everything around the code:
 | Path                         | Contents                                                                            |
 | ---------------------------- | ----------------------------------------------------------------------------------- |
 | `test/harness_test.go`       | Builds the binary, starts and stops the service, HTTP helpers for the tests         |
-| `test/kill_test.go`          | The kill test and the three failpoint crash tests                                   |
+| `test/kill_test.go`          | The kill test: SIGKILL mid-run, restart, check nothing is started twice             |
 | `test/scheduling_test.go`    | Results, output, failure, timeout, pause, overlap, missed during downtime           |
 | `test/shutdown_unix_test.go` | Graceful stop on SIGTERM, and the kill after the drain timeout                      |
 | `test/chaos_unix_test.go`    | The chaos test                                                                      |

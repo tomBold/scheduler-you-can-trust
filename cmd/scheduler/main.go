@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"slices"
 	"syscall"
 	"time"
 
@@ -61,18 +60,11 @@ func schedulerConfigFromEnv() (scheduler.Config, error) {
 	maxRuntime, maxRuntimeErr := durationFromEnv("SCHEDULER_MAX_RUNTIME", defaultMaxRuntime)
 	drainTimeout, drainErr := durationFromEnv("SCHEDULER_DRAIN_TIMEOUT", defaultDrainTimeout)
 
-	var failpointErr error
-	failpoint := os.Getenv("SCHEDULER_FAILPOINT")
-	if failpoint != "" && !slices.Contains(scheduler.Failpoints, failpoint) {
-		failpointErr = fmt.Errorf("SCHEDULER_FAILPOINT must be empty or one of %q, got %q", scheduler.Failpoints, failpoint)
-	}
-
 	return scheduler.Config{
 		Grace:        grace,
 		MaxRuntime:   maxRuntime,
 		DrainTimeout: drainTimeout,
-		Failpoint:    failpoint,
-	}, errors.Join(graceErr, maxRuntimeErr, drainErr, failpointErr)
+	}, errors.Join(graceErr, maxRuntimeErr, drainErr)
 }
 
 func run(logger *slog.Logger) error {

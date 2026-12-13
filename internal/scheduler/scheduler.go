@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -18,20 +17,12 @@ const (
 	PollInterval = time.Second
 
 	RunIDEnv = "SCHEDULER_RUN_ID"
-
-	FailpointCrashAfterClaim   = "crash-after-claim"
-	FailpointCrashAfterLaunch  = "crash-after-launch"
-	FailpointCrashBeforeResult = "crash-before-result"
-	FailpointExitCode          = 70
 )
-
-var Failpoints = []string{FailpointCrashAfterClaim, FailpointCrashAfterLaunch, FailpointCrashBeforeResult}
 
 type Config struct {
 	Grace        time.Duration
 	MaxRuntime   time.Duration
 	DrainTimeout time.Duration
-	Failpoint    string
 }
 
 type Scheduler struct {
@@ -104,18 +95,9 @@ func (s *Scheduler) dispatchDue(ctx, commandsMayRun context.Context) {
 		if claim == nil {
 			continue
 		}
-		s.crashIfFailpointIs(FailpointCrashAfterClaim, claim.RunID)
 		s.inFlight.Add(1)
 		go s.execute(commandsMayRun, *claim)
 	}
-}
-
-func (s *Scheduler) crashIfFailpointIs(failpoint string, runID int64) {
-	if s.config.Failpoint != failpoint {
-		return
-	}
-	s.logger.Error("failpoint reached: the service exits here on purpose", "failpoint", failpoint, "run_id", runID)
-	os.Exit(FailpointExitCode)
 }
 
 func (s *Scheduler) warnAboutOccurrencesNotStarted(scheduleID string, plan store.DispatchPlan) {
@@ -146,13 +128,11 @@ func (s *Scheduler) execute(commandsMayRun context.Context, claim store.Claim) {
 		Dir:        claim.Schedule.Workdir,
 		MaxRuntime: s.config.MaxRuntime,
 	}, func(startedAt time.Time) {
-		s.crashIfFailpointIs(FailpointCrashAfterLaunch, claim.RunID)
 		if err := s.store.MarkStarted(ctx, claim.RunID, startedAt); err != nil {
 			log.Error("command started but the start time could not be saved", "error", err)
 		}
 	})
 
-	s.crashIfFailpointIs(FailpointCrashBeforeResult, claim.RunID)
 	outcome := s.outcomeOf(result)
 	if err := s.store.FinishRun(ctx, claim.RunID, outcome); err != nil {
 		log.Error("command ended but the result could not be saved; the run stays running until the next restart marks it interrupted",
