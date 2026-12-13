@@ -1,6 +1,6 @@
 # Design
 
-Written for whoever picks this up next. It describes what the code does today.
+Written for whoever picks this up next. It describes what the code does today. How to run the service, the tests, and the API are in [README.md](README.md).
 
 ## Guarantee
 
