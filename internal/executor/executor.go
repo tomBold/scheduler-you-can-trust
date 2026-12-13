@@ -5,7 +5,14 @@ import (
 	"os"
 	"os/exec"
 	"sort"
+	"strings"
 	"time"
+)
+
+const (
+	MaxOutputBytes = 16 * 1024
+
+	waitForOutputHeldOpenAfterExit = 2 * time.Second
 )
 
 type Command struct {
@@ -23,6 +30,22 @@ type Result struct {
 	TimedOut          bool
 	KilledAtShutdown  bool
 	TerminationSignal string
+	Output            string
+	OutputTruncated   bool
+}
+
+type endOfOutput struct {
+	kept      []byte
+	truncated bool
+}
+
+func (o *endOfOutput) Write(written []byte) (int, error) {
+	o.kept = append(o.kept, written...)
+	if len(o.kept) > MaxOutputBytes {
+		o.kept = o.kept[len(o.kept)-MaxOutputBytes:]
+		o.truncated = true
+	}
+	return len(written), nil
 }
 
 func Run(ctx context.Context, command Command, onStarted func(startedAt time.Time)) Result {
@@ -30,6 +53,11 @@ func Run(ctx context.Context, command Command, onStarted func(startedAt time.Tim
 	cmd.Dir = command.Dir
 	cmd.Env = append(os.Environ(), envPairs(command.Env)...)
 	runInOwnProcessGroup(cmd)
+
+	output := &endOfOutput{}
+	cmd.Stdout = output
+	cmd.Stderr = output
+	cmd.WaitDelay = waitForOutputHeldOpenAfterExit
 
 	if err := cmd.Start(); err != nil {
 		return Result{StartErr: err}
@@ -59,6 +87,8 @@ func Run(ctx context.Context, command Command, onStarted func(startedAt time.Tim
 	}
 
 	result.Duration = time.Since(result.StartedAt)
+	result.Output = strings.ToValidUTF8(string(output.kept), "\uFFFD")
+	result.OutputTruncated = output.truncated
 	if cmd.ProcessState.Exited() {
 		exitCode := int64(cmd.ProcessState.ExitCode())
 		result.ExitCode = &exitCode

@@ -2,9 +2,11 @@ package executor
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,6 +68,49 @@ func TestCommandRunsInItsWorkdirWithItsEnv(t *testing.T) {
 	written, err := os.ReadFile(filepath.Join(workdir, "greeting.txt"))
 	require.NoError(t, err)
 	assert.Equal(t, "hello from the schedule", string(written))
+}
+
+func TestWhatACommandPrintsOnEitherStreamIsItsOutput(t *testing.T) {
+	requireShell(t)
+
+	result := Run(context.Background(), shell("echo to stdout; echo to stderr >&2"), ignoreStart)
+
+	assert.Equal(t, "to stdout\nto stderr\n", result.Output)
+	assert.False(t, result.OutputTruncated)
+}
+
+func TestOnlyTheEndOfOutputLongerThanTheLimitIsKept(t *testing.T) {
+	requireShell(t)
+	const bytesBeforeTheEnd = 3 * MaxOutputBytes
+	script := fmt.Sprintf("head -c %d /dev/zero | tr '\\0' a; printf 'the end'", bytesBeforeTheEnd)
+
+	result := Run(context.Background(), shell(script), ignoreStart)
+
+	assert.Len(t, result.Output, MaxOutputBytes)
+	assert.True(t, strings.HasSuffix(result.Output, "aaathe end"), "the end of the output must be kept")
+	assert.True(t, result.OutputTruncated)
+}
+
+func TestOutputPrintedBeforeACommandIsKilledIsKept(t *testing.T) {
+	requireShell(t)
+	command := shell("echo before the timeout; sleep 30")
+	command.MaxRuntime = 500 * time.Millisecond
+
+	result := Run(context.Background(), command, ignoreStart)
+
+	require.True(t, result.TimedOut)
+	assert.Equal(t, "before the timeout\n", result.Output)
+}
+
+func TestCommandIsNotHeldUpByAProcessItLeftBehindWithItsOutputOpen(t *testing.T) {
+	requireShell(t)
+
+	result := Run(context.Background(), shell("sleep 20 & echo done"), ignoreStart)
+
+	require.NotNil(t, result.ExitCode)
+	assert.EqualValues(t, 0, *result.ExitCode)
+	assert.Equal(t, "done\n", result.Output)
+	assert.Less(t, result.Duration, 10*time.Second)
 }
 
 func TestCommandThatCannotStartReportsTheErrorAndNeverCallsOnStarted(t *testing.T) {
