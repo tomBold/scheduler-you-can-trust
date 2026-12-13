@@ -260,7 +260,7 @@ Not verified:
 - Killing the whole container mid-run (`docker compose kill -s SIGKILL`) was tried once by hand and behaved as designed. The automated kill test kills the service process only
 - Loss of power. The claim relies on SQLite's `synchronous=FULL` and on the disk honouring it; no test cuts power
 
-Known limits are listed in [DESIGN.md](DESIGN.md#known-limits).
+Known limits are listed in the last section of [DESIGN.md](DESIGN.md).
 
 What I would do next, in this order:
 
