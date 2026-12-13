@@ -195,6 +195,9 @@ func (s *Scheduler) outcomeOf(result executor.Result) store.Outcome {
 		ExitCode:   result.ExitCode,
 		FinishedAt: result.StartedAt.Add(result.Duration),
 		Duration:   &result.Duration,
+
+		Output:          result.Output,
+		OutputTruncated: result.OutputTruncated,
 	}
 	switch {
 	case result.TimedOut:

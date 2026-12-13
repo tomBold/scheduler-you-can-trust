@@ -58,6 +58,21 @@ func TestFailingCommandIsSavedAsFailedWithItsExitCode(t *testing.T) {
 	assert.NotNil(t, run.DurationMS)
 }
 
+func TestOutputOfACommandRunInItsWorkdirWithItsEnvIsReadableInTheRunHistory(t *testing.T) {
+	requireShell(t)
+	t.Parallel()
+	svc := startService(t, newDatabasePath(t))
+	printsEnvAndWorkdir := everySecond(`echo "region $REGION in $(pwd)"; echo "no licence" >&2; exit 4`)
+	printsEnvAndWorkdir.Env = map[string]string{"REGION": "eu"}
+	printsEnvAndWorkdir.Workdir = t.TempDir()
+	schedule := svc.createSchedule(t, printsEnvAndWorkdir)
+
+	run := waitForRuns(t, svc, schedule.ID, store.StatusFailed, 1)[0]
+
+	assert.Equal(t, "region eu in "+printsEnvAndWorkdir.Workdir+"\nno licence\n", run.Output)
+	assert.False(t, run.OutputTruncated)
+}
+
 func TestCommandThatCannotStartIsSavedAsFailedWithTheReason(t *testing.T) {
 	requireShell(t)
 	t.Parallel()

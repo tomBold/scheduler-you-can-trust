@@ -42,7 +42,7 @@ The tests that matter most are in `test/`. They build the real binary, run it as
 | ---------------------------- | ------------------------------------------------------------------------------------- |
 | `test/kill_test.go`          | The kill test: SIGKILL the service mid-run, restart, check nothing is started twice   |
 | `test/kill_test.go`          | Crash at three points of a run (failpoints): the run is never started a second time   |
-| `test/scheduling_test.go`    | Results, failure, timeout, pause, overlap, missed during downtime, history trimmed    |
+| `test/scheduling_test.go`    | Results, output, failure, timeout, pause, overlap, missed in downtime, history trim   |
 | `test/shutdown_unix_test.go` | SIGTERM lets a running command finish; after the drain timeout it is killed and saved |
 | `test/chaos_unix_test.go`    | Chaos: random kills and stops while commands fail at random, then checks the history  |
 
@@ -110,7 +110,7 @@ JSON in, JSON out. Times are UTC in RFC 3339 format. An error is `{"error": "...
 | `workdir`  | no           | Working directory for the command                                                             |
 | `paused`   | no           | `true` creates the schedule paused                                                            |
 
-The response adds `id`, `next_due_at` and `created_at`. The service chooses the `id`: a create request that carries one is rejected, and import is the way to create a schedule with an id of your own. The command also gets `SCHEDULER_RUN_ID` and the service's own environment. Its output is not kept.
+The response adds `id`, `next_due_at` and `created_at`. The service chooses the `id`: a create request that carries one is rejected, and import is the way to create a schedule with an id of your own. The command also gets `SCHEDULER_RUN_ID` and the service's own environment.
 
 ### Run history
 
@@ -130,7 +130,9 @@ The response adds `id`, `next_due_at` and `created_at`. The service chooses the 
   "started_at": "2026-12-12T02:18:17.252Z",
   "finished_at": "2026-12-12T02:18:19.300Z",
   "duration_ms": 2048,
-  "exit_code": 0
+  "exit_code": 0,
+  "output": "",
+  "output_truncated": false
 }
 ```
 
@@ -144,6 +146,12 @@ The response adds `id`, `next_due_at` and `created_at`. The service chooses the 
 | `skipped`     | Never started, because the previous run of the same schedule was still running                             |
 
 A field is `null` when it is unknown or does not apply (for example `exit_code` of an `interrupted` run). A `missed` or `skipped` row can cover several occurrences in a row: `occurrence_count` of them, from `due_at` to `last_due_at`.
+
+`output` is what the command printed, standard output and standard error together, in the order they were written:
+
+- It is saved when the run finishes, so only `succeeded` and `failed` runs have it. A `running` or `interrupted` run has `""`.
+- Only the last 16 KiB are kept. `output_truncated` is `true` when the beginning was dropped.
+- Anyone who can call the API can read it, so a command should not print secrets.
 
 ### Export and import
 
@@ -190,7 +198,7 @@ Environment variables of the service:
 Not built, on purpose (all are nice-to-haves or outside the brief):
 
 - Retries. A retry would be a second start of the same occurrence, which the guarantee forbids
-- Command output through the API. Output is discarded
+- Output of an `interrupted` run. Output is saved with the result, and an interrupted run has no result
 - A way to re-run an `interrupted` or `missed` run by hand
 - An endpoint to edit a schedule. Use import, or delete and create
 - A limit on how many commands run at the same time
@@ -208,7 +216,7 @@ What I would do next, in this order:
 
 1. Automate the container-level kill test (`docker compose kill -s SIGKILL` mid-run), so the check done by hand runs in CI
 2. Add a way to re-run an `interrupted` or `missed` run by hand. At-most-once leaves that decision to a person, and today the person has no tool for it
-3. Keep the command's output and serve it through the API, so a failed run can be investigated without the service logs
+3. Write the command's output to disk while it runs, so an `interrupted` run keeps what it printed before the service stopped
 4. Take a lock on the database file at start-up, so a second process on the same file refuses to start
 
 ## Layout

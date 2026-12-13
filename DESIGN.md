@@ -90,6 +90,8 @@ erDiagram
         INTEGER finished_at "null if unknown"
         INTEGER duration_ms "null if unknown"
         INTEGER exit_code "null if unknown"
+        TEXT output "end of what the command printed, empty until it finishes"
+        INTEGER output_truncated "1 if the beginning was dropped"
     }
 ```
 
@@ -190,7 +192,8 @@ Not proven: that no interleaving at all can break it. That rests on the unique c
 - **Timezone.** A cron expression is evaluated in the schedule's own timezone, never the machine's. The zone is put into the parsed expression (`CRON_TZ=`), because without it the cron library silently uses the zone of the clock value it is given. An expression that carries its own `TZ=` prefix is rejected. Timezone data is compiled into the binary.
 - **Daylight saving time.** The behaviour of `robfig/cron` v3.0.1 is the policy, fixed by a test. A local time that does not exist is skipped that day (`30 2 * * *` in New York does not run on 8 March 2026). A local time that happens twice runs twice (`30 1 * * *` runs at 01:30 EDT and again at 01:30 EST on 1 November 2026). Those are two occurrences an hour apart, and each is started at most once.
 - **Interval schedules.** The next due time is the previous due time plus the interval, not the finish time. The first run is one interval after the schedule is created. Minimum 1s.
-- **Commands** run with `sh -c`, in the schedule's working directory, with the service's environment plus the schedule's `env` plus `SCHEDULER_RUN_ID`. Each runs in its own process group. Output is discarded.
+- **Commands** run with `sh -c`, in the schedule's working directory, with the service's environment plus the schedule's `env` plus `SCHEDULER_RUN_ID`. Each runs in its own process group.
+- **Command output** is kept so that a failed run can be investigated from the API alone. Standard output and standard error go into one buffer in memory, and it is saved in the same database write as the result, as the `output` field of the run. Only the last 16 KiB are kept, because the end is where a failing command usually says why, and a limit keeps one noisy job from filling the database; `output_truncated` says when the beginning was dropped. It is trimmed with the run by the history retention. Saving it only at the end is the simple choice and has a price: an `interrupted` run has no output.
 - **Max runtime (1h by default).** After that the whole process group is killed and the run is `failed` with reason `timeout`.
 - **Could not start** (for example the working directory does not exist): `failed` with the error as the reason, no exit code, no start time.
 - **Shutdown.** SIGTERM stops dispatching and waits up to 30s for running commands, so a normal deploy interrupts nothing. Anything still running after that is killed and saved as `failed` with a reason. Compose gives the container 45s to stop.
@@ -227,7 +230,10 @@ Things the brief did not say.
 ## Known limits
 
 - **A command that outlives the service.** In Docker, when the service dies the container stops and its commands die with it. Outside a container, a command can keep running after the service is killed and finish on its own; its run still says `interrupted`. In that case the next occurrence can start while the old command is still running, so the overlap rule is not kept after a kill of the service process alone.
-- **Processes a command puts in the background** and leaves behind are not tracked. A timeout or shutdown kills the process group, but a process that left the group escapes.
+- **Processes a command puts in the background** and leaves behind are not tracked. A timeout or shutdown kills the process group, but a process that left the group escapes. If such a process keeps the command's output open, the run is saved up to 2 seconds after the command itself ended, with those seconds counted in its duration; what the process prints after that is lost.
+- **Output of an interrupted run is lost.** Output is held in memory until the command ends, so the run that was cut off by a crash, the one most worth investigating, has none.
+- **Output makes the database larger.** A run keeps up to 16 KiB of it. A job that prints that much every second adds about 1.4 GB a day until the history retention removes it.
+- **Output is readable by every caller**, like everything else in the API. A command that prints a secret puts it in the run history.
 - **A result that cannot be saved.** If the database write after a command ends fails, the run stays `running` (and the schedule keeps being skipped) until the next restart marks it `interrupted`. The error is logged.
 - **Deleted schedules stay in the database.** Delete is soft so that history stays readable; only runs are trimmed, never schedules.
 - **Request bodies are limited to 1 MB.** An import is one request body (the JSON array that export returns), so a larger set of schedules has to be sent as several imports.
