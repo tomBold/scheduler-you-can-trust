@@ -81,13 +81,16 @@ func TestWhatACommandPrintsOnEitherStreamIsItsOutput(t *testing.T) {
 
 func TestOnlyTheEndOfOutputLongerThanTheLimitIsKept(t *testing.T) {
 	requireShell(t)
-	const bytesBeforeTheEnd = 3 * MaxOutputBytes
-	script := fmt.Sprintf("head -c %d /dev/zero | tr '\\0' a; printf 'the end'", bytesBeforeTheEnd)
+	const (
+		fillerBytes = 3 * MaxOutputBytes
+		lastWords   = "the end"
+	)
+	script := fmt.Sprintf("head -c %d /dev/zero | tr '\\0' a; printf '%s'", fillerBytes, lastWords)
 
 	result := Run(context.Background(), shell(script), ignoreStart)
 
-	assert.Len(t, result.Output, MaxOutputBytes)
-	assert.True(t, strings.HasSuffix(result.Output, "aaathe end"), "the end of the output must be kept")
+	keptFiller := strings.Repeat("a", MaxOutputBytes-len(lastWords))
+	assert.Equal(t, keptFiller+lastWords, result.Output, "exactly the last MaxOutputBytes are kept")
 	assert.True(t, result.OutputTruncated)
 }
 
