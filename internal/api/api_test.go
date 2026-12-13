@@ -121,6 +121,37 @@ func TestCreateScheduleRejectsInvalidInput(t *testing.T) {
 	}
 }
 
+func TestListReturnsEveryScheduleThatIsNotDeleted(t *testing.T) {
+	a := newTestAPI(t)
+	nightly := a.createSchedule(`{"name": "nightly", "cron": "0 2 * * *", "timezone": "Europe/Berlin", "command": "make test"}`)
+	licences := a.createSchedule(`{"name": "licences", "interval": "5m", "command": "true", "env": {"CI": "1"}}`)
+
+	listed := decode[[]store.Schedule](t, a.do(http.MethodGet, "/schedules", ""))
+	assert.ElementsMatch(t, []store.Schedule{nightly, licences}, listed)
+
+	require.Equal(t, http.StatusNoContent, a.do(http.MethodDelete, "/schedules/"+nightly.ID, "").Code)
+	afterDelete := decode[[]store.Schedule](t, a.do(http.MethodGet, "/schedules", ""))
+	assert.Equal(t, []store.Schedule{licences}, afterDelete)
+}
+
+func TestUnknownScheduleIsNotFoundOnEveryEndpointThatTakesAnID(t *testing.T) {
+	requests := map[string]struct{ method, path string }{
+		"read":        {http.MethodGet, "/schedules/unknown"},
+		"delete":      {http.MethodDelete, "/schedules/unknown"},
+		"pause":       {http.MethodPost, "/schedules/unknown/pause"},
+		"resume":      {http.MethodPost, "/schedules/unknown/resume"},
+		"run history": {http.MethodGet, "/schedules/unknown/runs"},
+	}
+	for name, request := range requests {
+		t.Run(name, func(t *testing.T) {
+			rec := newTestAPI(t).do(request.method, request.path, "")
+
+			assert.Equal(t, http.StatusNotFound, rec.Code)
+			assert.NotEmpty(t, decode[map[string]string](t, rec)["error"])
+		})
+	}
+}
+
 func TestPauseResumeAndDeleteASchedule(t *testing.T) {
 	a := newTestAPI(t)
 	created := a.createSchedule(`{"interval": "5m", "command": "true"}`)
