@@ -16,6 +16,28 @@ How the code keeps it:
 2. **Then launch.** A command is started only from a claim that was saved.
 3. **Never re-run after a restart.** At start-up every row still `running` becomes `interrupted`. Nothing is started again.
 
+The life of one occurrence, with the status it ends in on the right:
+
+```text
+occurrence is due
+  |
+  +-- found too late, or a later occurrence is already due ----> missed       never started
+  +-- previous run of the same schedule is still running ------> skipped      never started
+  |
+  v
+1. claim saved to disk, status: running
+  |
+  v
+2. command launched
+  |
+  +-- exit code 0 ---------------------------------------------> succeeded
+  +-- other exit code, could not start, or killed -------------> failed
+
+3. service stops anywhere after step 1 ------------------------> interrupted  set at the next start, never started again
+```
+
+`DESIGN.md` has the same flow in more detail, and the state diagrams of a run and of a schedule.
+
 What it costs: an occurrence can end up not run, or cut off part-way. That is never silent. The run history shows it, with a reason, and the service log has a warning:
 
 - `interrupted`: the service stopped while the run was claimed. Whether the command finished is unknown.
