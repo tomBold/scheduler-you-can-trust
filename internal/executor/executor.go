@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -35,17 +36,26 @@ type Result struct {
 }
 
 type endOfOutput struct {
+	mu        sync.Mutex
 	kept      []byte
 	truncated bool
 }
 
 func (o *endOfOutput) Write(written []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
 	o.kept = append(o.kept, written...)
 	if len(o.kept) > MaxOutputBytes {
 		o.kept = o.kept[len(o.kept)-MaxOutputBytes:]
 		o.truncated = true
 	}
 	return len(written), nil
+}
+
+func (o *endOfOutput) text() (string, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return strings.ToValidUTF8(string(o.kept), "\uFFFD"), o.truncated
 }
 
 func Run(ctx context.Context, command Command, onStarted func(startedAt time.Time)) Result {
@@ -87,8 +97,7 @@ func Run(ctx context.Context, command Command, onStarted func(startedAt time.Tim
 	}
 
 	result.Duration = time.Since(result.StartedAt)
-	result.Output = strings.ToValidUTF8(string(output.kept), "\uFFFD")
-	result.OutputTruncated = output.truncated
+	result.Output, result.OutputTruncated = output.text()
 	if cmd.ProcessState.Exited() {
 		exitCode := int64(cmd.ProcessState.ExitCode())
 		result.ExitCode = &exitCode

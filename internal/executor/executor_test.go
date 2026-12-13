@@ -1,12 +1,14 @@
 package executor
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -68,6 +70,33 @@ func TestCommandRunsInItsWorkdirWithItsEnv(t *testing.T) {
 	written, err := os.ReadFile(filepath.Join(workdir, "greeting.txt"))
 	require.NoError(t, err)
 	assert.Equal(t, "hello from the schedule", string(written))
+}
+
+func TestOutputBufferAcceptsBothStreamsAtOnce(t *testing.T) {
+	output := &endOfOutput{}
+	chunk := bytes.Repeat([]byte("a"), 64)
+	const (
+		writers    = 2
+		writesEach = 1000
+	)
+
+	var writing sync.WaitGroup
+	writing.Add(writers)
+	for range writers {
+		go func() {
+			defer writing.Done()
+			for range writesEach {
+				if _, err := output.Write(chunk); err != nil {
+					t.Errorf("write output: %v", err)
+				}
+			}
+		}()
+	}
+	writing.Wait()
+
+	text, truncated := output.text()
+	assert.True(t, truncated)
+	assert.Equal(t, strings.Repeat("a", MaxOutputBytes), text)
 }
 
 func TestWhatACommandPrintsOnEitherStreamIsItsOutput(t *testing.T) {
