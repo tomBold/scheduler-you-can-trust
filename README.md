@@ -32,6 +32,20 @@ The port is published on `127.0.0.1` only: the API runs shell commands and has n
 
 Without Docker: `go run ./cmd/scheduler`. It listens on `127.0.0.1:8080` and needs Go 1.26+ and `sh` on the PATH. `SCHEDULER_ADDR` changes the listen address.
 
+### Viewing the database
+
+With the service running, open it read-only in [SQLite Web](https://github.com/coleifer/sqlite-web) on `http://localhost:8081`. Run it from the project folder; the same command works on Windows (PowerShell), macOS and Linux:
+
+```sh
+docker run --rm -d --name sqlite-viewer --volumes-from "$(docker compose ps -q scheduler):ro" -p 127.0.0.1:8081:8080 ghcr.io/coleifer/sqlite-web:latest scheduler.db --read-only
+```
+
+Stop it:
+
+```sh
+docker stop sqlite-viewer
+```
+
 ## How to run the tests
 
 ```sh
