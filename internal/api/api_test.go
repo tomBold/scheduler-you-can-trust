@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -168,4 +169,43 @@ func TestPauseResumeAndDeleteASchedule(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, a.do(http.MethodGet, path, "").Code)
 	assert.Equal(t, http.StatusNotFound, a.do(http.MethodPost, path+"/pause", "").Code)
 	assert.JSONEq(t, `[]`, a.do(http.MethodGet, "/schedules", "").Body.String())
+}
+
+func TestResumingAnActiveScheduleKeepsItsDueTime(t *testing.T) {
+	a := newTestAPI(t)
+	created := a.createSchedule(`{"interval": "1h", "command": "true"}`)
+
+	rec := a.do(http.MethodPost, "/schedules/"+created.ID+"/resume", "")
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, created, decode[store.Schedule](t, rec))
+}
+
+func TestResumesSentAtTheSameTimeAllSucceed(t *testing.T) {
+	a := newTestAPI(t)
+	created := a.createSchedule(`{"interval": "1h", "command": "true"}`)
+	path := "/schedules/" + created.ID
+
+	for round := 0; round < 20; round++ {
+		require.Equal(t, http.StatusOK, a.do(http.MethodPost, path+"/pause", "").Code)
+
+		const resumes = 8
+		codes := make(chan int, resumes)
+		var wg sync.WaitGroup
+		for range resumes {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				rec := httptest.NewRecorder()
+				a.handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path+"/resume", nil))
+				codes <- rec.Code
+			}()
+		}
+		wg.Wait()
+		close(codes)
+
+		for code := range codes {
+			assert.Equal(t, http.StatusOK, code, "round %d", round)
+		}
+	}
 }

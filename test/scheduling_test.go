@@ -1,6 +1,8 @@
 package test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -61,14 +63,19 @@ func TestOutputOfACommandRunInItsWorkdirWithItsEnvIsReadableInTheRunHistory(t *t
 	requireShell(t)
 	t.Parallel()
 	svc := startService(t, newDatabasePath(t))
-	printsEnvAndWorkdir := everySecond(`echo "region $REGION in $(pwd)"; echo "no licence" >&2; exit 4`)
+	// The command reads a file by its relative name rather than printing $(pwd): a shell such as
+	// Git Bash on Windows spells the same folder differently (/tmp/... instead of C:\...\Temp\...).
+	workdir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(workdir, "only-in-workdir.txt"), []byte("read from the workdir\n"), 0o644))
+
+	printsEnvAndWorkdir := everySecond(`echo "region $REGION"; cat only-in-workdir.txt; echo "no licence" >&2; exit 4`)
 	printsEnvAndWorkdir.Env = map[string]string{"REGION": "eu"}
-	printsEnvAndWorkdir.Workdir = t.TempDir()
+	printsEnvAndWorkdir.Workdir = workdir
 	schedule := svc.createSchedule(t, printsEnvAndWorkdir)
 
 	run := waitForRuns(t, svc, schedule.ID, store.StatusFailed, 1)[0]
 
-	assert.Equal(t, "region eu in "+printsEnvAndWorkdir.Workdir+"\nno licence\n", run.Output)
+	assert.Equal(t, "region eu\nread from the workdir\nno licence\n", run.Output)
 	assert.False(t, run.OutputTruncated)
 }
 

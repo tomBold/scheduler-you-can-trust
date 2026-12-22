@@ -3,6 +3,7 @@ package api
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"net/http"
 
 	"scheduler-you-can-trust/internal/scheduler"
@@ -108,7 +109,9 @@ func (h *handler) resumeSchedule(w http.ResponseWriter, r *http.Request) {
 		h.writeStoreError(w, r, err)
 		return
 	}
-	if err := h.store.ResumeSchedule(r.Context(), id, nextDueAt); err != nil {
+	// No row changed means another request resumed or deleted the schedule after it was read above:
+	// writeSchedule reads it again, so an active schedule is returned as is and a deleted one gives 404.
+	if err := h.store.ResumeSchedule(r.Context(), id, nextDueAt); err != nil && !errors.Is(err, store.ErrNotFound) {
 		h.writeStoreError(w, r, err)
 		return
 	}
